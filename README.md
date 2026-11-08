@@ -34,8 +34,8 @@ viền xanh đậm, nền đổi màu, nhãn Đã chọn và bộ đếm. Giữ 
 Trình sửa có tên, loại, khối, chủ đề, từ khóa, mô tả và nhóm. Sáu nút ở cuối:
 Build hình (F5), Lưu nháp trên máy, Lưu vào kho, Copy mã, Tải .tex, Tải ảnh.
 Nhập .tex cũng đọc lại bản nháp JSON. Lưu vào kho là ngân hàng riêng trên máy;
-hình Drive được tạo bản sao riêng. Nút Xóa ẩn hình Drive khỏi ứng dụng; chọn lại
-Kho Drive để khôi phục các hình đã ẩn. Kho gốc không bị xóa.
+hình Drive được tạo bản sao riêng. Nút Xóa trên hình Drive bị khóa. Nút Xóa các hình đã chọn chỉ xóa hình
+lưu riêng trên máy và bỏ qua hình Drive trong cùng lượt chọn.
 ZIP gồm figure.tex, macro.tex, metadata.json và preview.png nếu đã có ảnh.
 Build chỉ cập nhật ảnh xem trước; bấm Lưu vào kho để lưu thay đổi mã và thông tin.
 
@@ -71,7 +71,7 @@ python -m unittest discover -s tests -v
 python mathtikz_pro.py
 ```
 
-64 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
+68 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
 Kiểm thử AI dùng mô phỏng; chất lượng kết quả phụ thuộc model và tài liệu nguồn.
 Word/MathType và render với bộ TeX của máy người dùng cần được thử thực tế.
 

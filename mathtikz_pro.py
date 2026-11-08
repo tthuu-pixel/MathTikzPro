@@ -6196,20 +6196,35 @@ class TikzManagerPanel(QWidget):
         except Exception as exc:QMessageBox.warning(self,'Chưa xuất được ZIP',str(exc))
 
     def delete_card(self,fig):
-        external=bool(fig.get('_external'))
-        text=('Ẩn hình này khỏi ứng dụng? Kho Drive gốc được giữ nguyên.' if external
-              else 'Xóa hình này khỏi ngân hàng riêng trên máy?')
-        if QMessageBox.question(self,'Xóa hình',text)!=QMessageBox.Yes:return
-        try:
-            if external:
-                cfg=dict(self.cfg);cfg['hidden_external_ids']=sorted(set(cfg.get('hidden_external_ids',[]))|{fig['id']})
-                save_json(TZ_CFG_FILE,cfg);self.cfg=cfg
-            else:
-                updated=[item for item in self.library if item['id']!=fig['id']]
-                save_library(updated);self.library=updated
-            if (self.current_fig or {}).get('id')==fig['id']:self.current_fig=None
-            self.refresh_list()
-        except Exception as exc:QMessageBox.warning(self,'Chưa xóa được',str(exc))
+        if fig.get('_external'):
+            QMessageBox.information(self,'Hình trong kho Drive','Hình từ kho Drive được bảo vệ, không thể xóa trong ứng dụng.')
+            return
+        self._delete_figures([fig])
+
+    def _delete_figures(self,figures):
+        canonical={fig['id']:fig for fig in self.library}
+        selected={fig['id']:canonical.get(fig['id'],fig) for fig in figures}
+        removable=[fig for fig in selected.values() if not fig.get('_external')]
+        protected=len(selected)-len(removable)
+        if not removable:
+            QMessageBox.information(self,'Không có hình để xóa','Các hình đã chọn thuộc kho Drive và được giữ nguyên.' if protected else 'Chọn ít nhất một hình lưu riêng trên máy.')
+            return
+        text=f"Xóa {len(removable)} hình khỏi ngân hàng riêng trên máy?"
+        if protected:text+=f"\nGiữ nguyên {protected} hình trong kho Drive."
+        if QMessageBox.question(self,'Xóa các hình đã chọn',text)!=QMessageBox.Yes:return
+        ids={fig['id'] for fig in removable}
+        updated=[fig for fig in self.library if fig['id'] not in ids]
+        try:save_library(updated)
+        except Exception as exc:
+            QMessageBox.warning(self,'Chưa xóa được',str(exc));return
+        self.library=updated
+        if (self.current_fig or {}).get('id') in ids:
+            self.current_fig=None;self.editor.clear();self.preview.set_message('Chọn hình để xem.')
+        self.refresh_list()
+        message=f"Đã xóa {len(ids)} hình lưu riêng trên máy."
+        if protected:message+=f" Giữ nguyên {protected} hình Drive."
+        self.lbl_status.setText(message)
+        QMessageBox.information(self,'Đã xóa hình',message)
 
     def open_figure_editor(self, fig):
         self._load_fig(fig)
@@ -6266,8 +6281,6 @@ class TikzManagerPanel(QWidget):
         loai = self.cb_loai.currentText()
         out = []
         for fig in sorted(self.library, key=lambda x: x.get("name", "").lower()):
-            if fig.get("id") in self.cfg.get("hidden_external_ids", []):
-                continue
             if lop != "Tất cả" and fig.get("lop") != lop:
                 continue
             if loai != "Tất cả chủ đề" and fig.get("loai") != loai:
@@ -6282,6 +6295,7 @@ class TikzManagerPanel(QWidget):
         if getattr(self, "_semantic_ids", None) is not None:
             rank = {fid: i for i, fid in enumerate(self._semantic_ids)}
             figs = sorted((f for f in figs if f["id"] in rank), key=lambda f: rank[f["id"]])
+        self.b_delete_selected.setEnabled(False)
         self.table.blockSignals(True)
         self.table.setRowCount(len(figs))
         for r, fig in enumerate(figs):
@@ -6352,6 +6366,7 @@ class TikzManagerPanel(QWidget):
 
     def on_select(self):
         rows = self.table.selectionModel().selectedRows()
+        self.b_delete_selected.setEnabled(any(not (self.table.item(row.row(),0).data(Qt.UserRole) or {}).get("_external") for row in rows))
         self.lbl_status.setText(f"{len(self.filtered())} hình · Đã chọn {len(rows)} hình")
         if rows:
             fig = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
@@ -6360,6 +6375,7 @@ class TikzManagerPanel(QWidget):
 
     def on_select_grid(self):
         items = self.grid.selectedItems()
+        self.b_delete_selected.setEnabled(any(not (item.data(Qt.UserRole) or {}).get("_external") for item in items))
         self.lbl_status.setText(f"{len(self.filtered())} hình · Đã chọn {len(items)} hình")
         if items:
             fig = items[0].data(Qt.UserRole)
@@ -6744,41 +6760,11 @@ class TikzManagerPanel(QWidget):
         return figs
 
     def delete_figure(self):
-        figs = self.selected_figures()
-        if any(f.get("_external") for f in figs):
-            QMessageBox.information(self, "Kho chỉ đọc", "Không xóa hình gốc trong kho Drive. Chỉ chọn hình trong ngân hàng riêng để xóa.")
-            return
-        if not figs:
-            QMessageBox.information(
-                self, "Xóa hình",
-                "Hãy chọn ít nhất một hình.\n"
-                "Mẹo: bấm '☑ Chọn tất cả' hoặc giữ Ctrl/Shift để chọn nhiều.")
-            return
-        if len(figs) == 1:
-            hoi = f"Xóa hình '{figs[0].get('name','')}' khỏi ngân hàng?"
+        if self.stack.currentIndex()==1:
+            figures=[item.data(Qt.UserRole) for item in self.grid.selectedItems()]
         else:
-            ds = "\n".join("• " + f.get("name", "") for f in figs[:8])
-            them = f"\n… và {len(figs) - 8} hình nữa" if len(figs) > 8 else ""
-            hoi = (f"Xóa {len(figs)} hình khỏi ngân hàng?\n\n{ds}{them}\n\n"
-                   "Thao tác này không hoàn tác được.")
-        if QMessageBox.question(self, "Xóa hình", hoi) != QMessageBox.Yes:
-            return
-        ids = {f["id"] for f in figs}
-        self.library = [f for f in self.library if f["id"] not in ids]
-        for fid in ids:
-            thumb = os.path.join(THUMB_DIR, fid + ".png")
-            try:
-                if os.path.exists(thumb):
-                    os.remove(thumb)
-            except Exception:
-                pass
-        if self.current_fig and self.current_fig.get("id") in ids:
-            self.current_fig = None
-            self.editor.clear()
-        save_library(self.library)
-        self.preview.set_message(f"Đã xóa {len(figs)} hình.")
-        self.refresh_list()
-        self.lbl_status.setText(f"• Đã xóa {len(figs)} hình")
+            figures=[self.table.item(row.row(),0).data(Qt.UserRole) for row in self.table.selectionModel().selectedRows()]
+        self._delete_figures([fig for fig in figures if fig])
 
     def open_settings(self):
         dlg = TikzSettingsDialog(self.cfg, self)

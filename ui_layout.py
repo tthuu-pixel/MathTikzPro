@@ -199,6 +199,8 @@ def gallery(panel,m):
     status=QHBoxLayout();panel.lbl_status=QLabel('');panel.lbl_status.setObjectName('desc');status.addWidget(panel.lbl_status)
     panel.lb_auto=QLabel('');panel.lb_auto.setObjectName('status');panel.lb_auto.hide();status.addWidget(panel.lb_auto)
     panel.lb_source=QLabel('Kho Drive');panel.lb_source.setObjectName('desc');status.addWidget(panel.lb_source);status.addStretch()
+    panel.b_delete_selected=button('Xóa các hình đã chọn',panel.delete_figure,'trash');panel.b_delete_selected.setEnabled(False);panel.b_delete_selected.setToolTip('Chỉ xóa hình lưu riêng trên máy; bỏ qua hình từ kho Drive.')
+    status.addWidget(panel.b_delete_selected)
     status.addWidget(button('Mở hình',panel.open_editor,'edit'));root.addLayout(status)
     panel.stack=QStackedWidget()
     panel.table=QTableWidget(0,4);panel.table.setHorizontalHeaderLabels(['Tên hình','Hình ảnh','Khối lớp','Bài học'])

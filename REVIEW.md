@@ -2,6 +2,8 @@
 
 - Đổi icon chương trình sang bút và đường cong (mẫu B được người dùng chọn); áp dụng cho EXE, bộ cài,
   cửa sổ và shortcut để phân biệt với icon hình học tam giác.
+- Thêm Xóa các hình đã chọn: chỉ xóa bản lưu riêng, giữ hình Drive và báo số
+  lượng bỏ qua. Khóa Xóa trên thẻ Drive; không còn ẩn hình Drive.
 - Vẽ ảnh vào hình chữ nhật đích rõ ràng theo tọa độ giao diện, tránh ảnh thu nhỏ
   và lệch khi Windows dùng mức phóng đại 125%, 150% hoặc 200%.
 - Cắt khoảng trắng/trong suốt chỉ ở bản hiển thị, bảo toàn tỉ lệ và đường nét;
@@ -9,7 +11,7 @@
 - Chừa hàng riêng cho Xóa / ZIP / Edit; mở rộng vùng ảnh và chuyển nhãn Đã chọn
   xuống phần thông tin. Bỏ tooltip tên trùng lặp che ảnh.
 - Thêm kiểm tra vị trí và độ lớn ảnh thực vẽ ở bốn mức phóng đại Windows,
-  ảnh nền trắng/trong suốt và ảnh trống. Tổng 64 kiểm thử đạt.
+  ảnh nền trắng/trong suốt và ảnh trống. Tổng 68 kiểm thử đạt.
 
 ---
 

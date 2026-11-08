@@ -216,9 +216,10 @@ class FigureCardDelegate(QStyledItemDelegate):
             painter.drawText(QRectF(viewport.x(), viewport.center().y()+16, viewport.width(), 20), Qt.AlignCenter, 'Chưa có ảnh xem trước')
         painter.setClipping(False)
         for key,button_rect,label in card_actions(rect):
-            painter.setPen(Qt.NoPen);painter.setBrush(QColor('#3158B9'))
+            protected=key=='delete' and bool(fig.get('_external'))
+            painter.setPen(Qt.NoPen);painter.setBrush(QColor('#D6DDEA' if protected else '#3158B9'))
             painter.drawRoundedRect(button_rect,7,7)
-            painter.setPen(QColor('#FFCDCD' if key=='delete' else '#FFFFFF'))
+            painter.setPen(QColor('#7B879C' if protected else ('#FFCDCD' if key=='delete' else '#FFFFFF')))
             painter.setFont(QFont('Segoe UI',10,QFont.DemiBold))
             painter.drawText(button_rect,Qt.AlignCenter,label)
         painter.setFont(QFont('Segoe UI', 10, QFont.DemiBold))
@@ -284,6 +285,7 @@ class FigureGallery(QListWidget):
         pos=event.position().toPoint()
         for key,button_rect,_ in card_actions(QRectF(rect)):
             if button_rect.contains(pos):
+                if key=='delete' and (item.data(Qt.UserRole) or {}).get('_external'):return
                 signal={'edit':self.editRequested,'zip':self.zipRequested,'delete':self.deleteRequested}[key]
                 signal.emit(item.data(Qt.UserRole));return
 

@@ -137,20 +137,51 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual(saved['name'],'Ống cống');self.assertEqual(saved['nhom'],'Công trình')
         self.assertEqual(saved['tu_khoa'],'ống, cống');self.assertEqual(saved['tenbai'],'Hình trụ')
 
-    def test_card_delete_hides_drive_figure_without_deleting_source(self):
+    def test_card_delete_preserves_drive_figure_in_gallery(self):
         panel=self.window.panel_tz
         fig={'id':'drive_hide','name':'Xe','code':'source','_external':True}
         panel.library=[fig]
-        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):panel.delete_card(fig)
-        self.assertEqual(panel.filtered(),[])
+        with patch.object(m.QMessageBox,'information'):panel.delete_card(fig)
+        self.assertEqual(panel.filtered(),[fig])
         self.assertEqual(panel.library,[fig])
-        self.assertIn('drive_hide',m.load_json(m.TZ_CFG_FILE,{})['hidden_external_ids'])
+        self.assertNotIn('hidden_external_ids',panel.cfg)
 
     def test_card_delete_removes_local_figure(self):
         panel=self.window.panel_tz
         fig={'id':'delete','name':'Xe','code':'source'};panel.library=[fig]
-        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):panel.delete_card(fig)
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes),patch.object(m.QMessageBox,'information'):panel.delete_card(fig)
         self.assertEqual(panel.library,[]);self.assertEqual(m.load_library(),[])
+
+    def test_bulk_delete_mixed_selection_only_removes_local_figures(self):
+        panel=self.window.panel_tz
+        drive={'id':'drive','name':'Drive','code':'source','_external':True}
+        local={'id':'local','name':'Local','code':'local code'}
+        panel.library=[drive,local];panel.refresh_list();panel.grid.selectAll()
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes),patch.object(m.QMessageBox,'information') as report:
+            panel.delete_figure()
+        self.assertEqual(panel.library,[drive]);self.assertEqual(m.load_library(),[])
+        self.assertIn('Giữ nguyên 1 hình Drive',report.call_args.args[2])
+
+    def test_bulk_delete_does_not_use_previous_figure_without_selection(self):
+        panel=self.window.panel_tz
+        local={'id':'local','name':'Local','code':'code'}
+        panel.library=[local];panel.current_fig=local
+        with patch.object(m.QMessageBox,'information'),patch.object(m.QMessageBox,'question') as confirm:
+            panel.delete_figure()
+        confirm.assert_not_called();self.assertEqual(panel.library,[local])
+
+    def test_bulk_delete_cancel_keeps_all_figures(self):
+        panel=self.window.panel_tz
+        local={'id':'local','name':'Local','code':'code'};panel.library=[local]
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.No):panel._delete_figures([local])
+        self.assertEqual(panel.library,[local])
+
+    def test_bulk_delete_failed_save_keeps_in_memory_library(self):
+        panel=self.window.panel_tz
+        local={'id':'local','name':'Local','code':'code'};panel.library=[local]
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes),patch.object(m,'save_library',side_effect=OSError('locked')),patch.object(m.QMessageBox,'warning'):
+            panel._delete_figures([local])
+        self.assertEqual(panel.library,[local])
 
     def test_latex_mode_uses_skill_without_old_conflicts(self):
         prompt=m.build_system_prompt(m.DEFAULT_CFG,'pdf2latex')
