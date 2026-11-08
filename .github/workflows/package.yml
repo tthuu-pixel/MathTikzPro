@@ -16,7 +16,7 @@ jobs:
       - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
       - run: python -m unittest discover -s tests -v
       - name: Package application
-        run: python -m PyInstaller --noconfirm --windowed --onedir --name MathTikzPro --collect-all openpyxl --exclude-module pandas --exclude-module scipy --exclude-module numpy --exclude-module matplotlib mathtikz_pro.py
+        run: python -m PyInstaller --noconfirm --windowed --onedir --name MathTikzPro --icon assets/app.ico --add-data "assets;assets" --add-data "rules;rules" --collect-all openpyxl --exclude-module pandas --exclude-module scipy --exclude-module numpy --exclude-module matplotlib mathtikz_pro.py
       - name: Check packaged application
         shell: pwsh
         run: |
@@ -33,15 +33,14 @@ jobs:
           if (-not (Test-Path -LiteralPath $compiler)) { choco install innosetup --no-progress -y }
           & $compiler '/Odist' installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-          $installer = Get-Item './dist/MathTikzPro-Setup-0.2.0.exe'
+          $installer = Get-Item './dist/MathTikzPro-Setup-0.3.0.exe'
           $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.2.0.txt' -Encoding ascii
+          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.3.0.txt' -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: MathTikzPro-0.2.0-setup
+          name: MathTikzPro-0.3.0-setup
           path: |
-            dist/MathTikzPro-Setup-0.2.0.exe
-            dist/SHA256SUMS-0.2.0.txt
+            dist/MathTikzPro-Setup-0.3.0.exe
+            dist/SHA256SUMS-0.3.0.txt
             build/smoke-packaged.json
           if-no-files-found: error
-

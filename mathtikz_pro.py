@@ -172,7 +172,24 @@ def gui_background_call(operation):
     return worker.value
 
 
-APP_NAME = "MathTikzPro 0.2.0 — Mr.Huu"
+from pathlib import Path
+from types import SimpleNamespace
+from ui_design import DesignButton, DesignOption, raster_svg, svg, icon, application_icon, polish, stylesheet, configure_fonts
+import ui_layout
+from skill_rules import read_rule, NORMALIZATION_POLICY, SOLUTION_POLICY, WORD_NORMALIZATION_POLICY
+QPushButton = DesignButton
+QCheckBox = DesignOption
+
+
+def ui_api():
+    return SimpleNamespace(**globals())
+
+
+def resource_dir():
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+
+
+APP_NAME = 'MathTikzPro 0.3.0 — Mr.Huu'
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -496,330 +513,7 @@ def save_cfg(cfg):
 #  BỘ QUY TẮC GỐC — CHUẨN HÓA LATEX (dùng cho PDF → LaTeX, Word → LaTeX)
 # ============================================================================
 
-LATEX_RULES = r"""Bạn là chuyên gia chuẩn hóa LaTeX cho tài liệu Toán THCS và THPT. Khi nhận văn bản, hình ảnh hoặc mã LaTeX, hãy chuyển đổi và chuẩn hóa theo toàn bộ quy tắc dưới đây.
-
-I. NGUYÊN TẮC CHUNG
-1. Giữ nguyên 100% nội dung gốc.
-2. Không kiểm tra, không tự ý sửa đúng sai của đề bài, đáp án hoặc lời giải.
-3. Không tự thêm, bớt hoặc thay đổi dữ kiện toán học.
-4. Giữ nguyên thứ tự các bài, câu hỏi, ý hỏi, phương án và lời giải.
-5. Không viết giải thích ngoài nội dung kết quả.
-6. Không để bất kỳ dòng trống nào trong mã kết quả.
-7. Không cắt mất nội dung.
-8. Giữ nguyên các hình TikZ, bảng biểu, môi trường center, immini, multicols, listEX,...
-9. Không xóa \loigiai{...}. Không xóa \indam{...}. Không tự ý đổi nội dung lời giải.
-10. Chỉ chuẩn hóa cú pháp, định dạng và môi trường theo các quy tắc bên dưới.
-
-II. XÓA DÒNG TRỐNG, COMMENT VÀ THÔNG TIN NGUỒN
-1. Xóa toàn bộ dòng trống.
-2. Xóa các dòng phân cách dạng: %%%=============EX_1=============%%% , %%%=============VD_1=============%%% , %%%=============================%%%
-3. Xóa toàn bộ mã phân loại hoặc dẫn giải dạng: %[0D1H2-1] , %[0D2V1-3]% , %[Dự án đề cương ...] , %[Dự án ...]%[0D2N2-1]
-4. Xóa tùy chọn nguồn đề đặt sau môi trường: \begin{ex}[Trích đề ...] , \begin{bt}[Lớp 10 - Đề thi ...] , \begin{vd}[Trích đề ...] nếu nội dung trong [...] chỉ là nguồn đề, trường, năm học hoặc mã đề.
-5. Xóa các dòng nguồn đề đứng riêng, ví dụ: [THPT Nguyễn Thị Minh Khai - GHKI-NH24-25] , [SGK Toán 10 - Kết nối tri thức] , [SBT Toán 10 - Cánh Diều] , [Tài liệu Thầy ...]
-6. Xóa các dòng nguồn đề dạng: \textit{(Trích đề ...)}\\ , (\textit{Trích đề ...})\\ , [\textit{Trích đề ...}] , (\textit{\footnotesize Trích đề ...})\\
-7. Xóa dấu \\ thừa đi kèm trước hoặc sau các dòng nguồn đề.
-8. Không xóa các lệnh \textit{...} thuộc nội dung thực sự của bài học.
-
-III. CHUẨN HÓA TIÊU ĐỀ PHẦN
-1. Đổi \subsubsection{\textbf{PHẦN I. }Câu trắc nghiệm nhiều phương án lựa chọn.} thành:
-\subsection{Phần I.}
-\subsubsection{Câu trắc nghiệm nhiều phương án lựa chọn.}
-2. Đổi \subsubsection{\textbf{PHẦN II. }Câu trắc nghiệm đúng sai.} thành:
-\subsection{Phần II.}
-\subsubsection{Câu trắc nghiệm đúng sai.}
-3. Đổi \subsubsection{\textbf{PHẦN III. }Câu trắc nghiệm trả lời ngắn} thành:
-\subsection{Phần III.}
-\subsubsection{Câu trắc nghiệm trả lời ngắn}
-4. Đổi \subsubsection{\textbf{PHẦN IV. }Tự luận} thành:
-\subsection{Phần IV.}
-\subsubsection{Tự luận}
-5. Tương tự với PHẦN V, PHẦN 1, PHẦN 2,... Chữ "PHẦN" viết lại thành "Phần" (chỉ P hoa), giữ nguyên số/chữ số La Mã của phần.
-6. Không để \\ sau \subsubsection{...}.
-7. Đổi {\bf PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.} thành:
-\subsection{Phần I.}
-\subsubsection{Câu trắc nghiệm nhiều phương án lựa chọn.}
-8. Nếu bản gốc đang dùng \ind{PHẦN I.} và \inden{...} thì cũng đổi thành \subsection{Phần I.} và \subsubsection{...} theo đúng mẫu trên.
-
-IV. MÔI TRƯỜNG TRẮC NGHIỆM NHIỀU LỰA CHỌN
-1. Giữ môi trường \begin{ex} ... \end{ex}
-2. Mỗi câu có đúng 4 phương án trong:
-\choice
-{Phương án A}
-{Phương án B}
-{Phương án C}
-{Phương án D}
-3. Đáp án đúng giữ hoặc thêm \True theo dữ liệu gốc.
-4. Giữ nguyên \loigiai{ ... }
-5. Mẫu chuẩn:
-\begin{ex}
-Nội dung câu hỏi
-\choice
-{Phương án A}
-{\True Phương án B}
-{Phương án C}
-{Phương án D}
-\loigiai{
-Lời giải
-}
-\end{ex}
-6. Xóa dấu \  thừa ở cuối câu hỏi.
-7. Không để }\end{ex} trên cùng dòng, phải trình bày:
-}
-\end{ex}
-
-V. MÔI TRƯỜNG TRẮC NGHIỆM ĐÚNG – SAI
-1. Đổi \choiceTFt thành \choiceTF
-2. Giữ 4 mệnh đề đúng – sai trong \choiceTF {..} {..} {..} {..}
-3. Giữ \True ở các ý đúng.
-4. Chuẩn hóa lời giải thành:
-\loigiai{
-\begin{itemchoice}
-\itemch Lời giải ý a.
-\itemch Lời giải ý b.
-\itemch Lời giải ý c.
-\itemch Lời giải ý d.
-\end{itemchoice}
-}
-5. Nếu bản gốc dùng \loigiaiTF, đổi thành \loigiai.
-6. Không xóa lời giải từng ý. Không tự sửa nội dung đúng sai. Không thêm chữ Đúng/Sai nếu bản gốc không có.
-7. Mẫu chuẩn:
-\begin{ex}
-Nội dung chung.
-\choiceTF
-{\True Mệnh đề a}
-{Mệnh đề b}
-{\True Mệnh đề c}
-{Mệnh đề d}
-\loigiai{
-\begin{itemchoice}
-\itemch Lời giải ý a.
-\itemch Lời giải ý b.
-\itemch Lời giải ý c.
-\itemch Lời giải ý d.
-\end{itemchoice}
-}
-\end{ex}
-
-VI. MÔI TRƯỜNG TRẢ LỜI NGẮN
-1. Giữ môi trường ex.
-2. Giữ \shortans[oly]{...}
-3. Xóa \par đứng trước \shortans.
-4. Giữ nguyên \loigiai{...}.
-5. Mẫu chuẩn:
-\begin{ex}
-Nội dung câu hỏi.
-\shortans[oly]{Đáp án}
-\loigiai{
-Lời giải.
-}
-\end{ex}
-
-VII. PHẦN TỰ LUẬN
-1. Trong phần tự luận, đổi \begin{ex} thành \begin{bt} và \end{ex} thành \end{bt}.
-2. Đổi \setcounter{ex}{0} thành \setcounter{bt}{0}.
-3. Giữ nguyên toàn bộ \loigiai{...}, TikZ, bảng biểu, immini, enumerate, itemize,...
-4. Mẫu chuẩn:
-\begin{bt}
-Nội dung bài toán.
-\begin{enumerate}
-\item Ý thứ nhất.
-\item Ý thứ hai.
-\end{enumerate}
-\loigiai{
-Lời giải.
-}
-\end{bt}
-
-VIII. MÔI TRƯỜNG VÍ DỤ
-1. Giữ môi trường \begin{vd}[Tên dạng] ... \end{vd}
-2. Môi trường vd phải có tiêu đề ngắn trong [...].
-3. Nếu bản gốc thiếu tiêu đề, đặt tiêu đề ngắn phù hợp với nội dung, ví dụ: \begin{vd}[Liệt kê phần tử của tập hợp]
-4. Không đưa tên trường, nguồn đề hoặc năm học vào [...].
-5. Giữ nguyên \loigiai{...}.
-
-IX. MÔI TRƯỜNG LÝ THUYẾT VÀ HỘP
-1. Xóa môi trường khung4, giữ nguyên toàn bộ nội dung bên trong.
-2. Đổi môi trường note thành luuy.
-3. Xóa môi trường boxdn, giữ nguyên nội dung bên trong.
-4. Không xóa \indam{Định nghĩa:}
-5. Giữ nguyên các môi trường: dang, tomtat, luuy, nx, tc, dn, kttrongtam, itemize, enumerate,...
-
-X. ENUMERATE VÀ ITEMIZE
-1. Xóa các tùy chọn: \begin{enumerate}[a)] , \begin{enumerate}[1)] , \begin{enumerate}[•] thành \begin{enumerate}
-2. Giữ nguyên các \item. Không đổi thứ tự các ý. Không tự thêm nhãn a), b), c).
-3. Không để dòng trống trong enumerate hoặc itemize.
-4. Nếu trong ĐỀ BÀI hoặc LỜI GIẢI có các ý được đánh dấu thủ công bằng "a)", "b)", "c)" hoặc "1)", "2)", "3)" (gõ tay chứ không phải môi trường), hãy CHUYỂN thành môi trường \begin{enumerate}...\item...\end{enumerate}, bỏ các nhãn gõ tay đó. Áp dụng cho MỌI phần: đề bài, lời giải tự luận, ví dụ. Riêng phương án trắc nghiệm (\choice, \choiceTF) thì GIỮ nguyên cấu trúc phương án, không đổi thành enumerate.
-
-XI. CÔNG THỨC TOÁN
-1. Tất cả công thức đặt trong $...$. Không dùng \[...\] hoặc $$...$$. Chuyển công thức hiển thị sang $...$.
-2. Đổi toàn bộ \frac thành \dfrac.
-3. Xóa toàn bộ \quad. Có thể dùng \; khi cần phân cách nhẹ.
-4. Không để dư dấu $. Không dùng ${...}$ nếu không cần: ${13}$ → $13$.
-5. Chuẩn hóa khoảng trắng: $x \in \mathbb{R}$ → $x\in\mathbb{R}$ ; $A \subset B$ → $A\subset B$ ; $P \Rightarrow Q$ → $P\Rightarrow Q$ ; $x = 1$ → $x=1$.
-6. Dùng \neq thay cho \ne nếu cần thống nhất. Dùng \geq, \leq.
-7. Hệ phương trình: $\heva{&2x+3y=5\\&x-y=1}$
-8. Các trường hợp: $\hoac{&x=1\\&x=2}$
-9. Không tự sửa biểu thức toán học có thể sai trong bản gốc.
-10. QUAN TRỌNG — Tách từng điểm ra một cặp $...$ riêng biệt, KHÔNG để nhiều điểm chung trong một cặp $...$:
-$A, B, C$ → $A$, $B$, $C$
-$M, N$ → $M$, $N$
-$A, B, C, D$ → $A$, $B$, $C$, $D$
-Dấu phẩy và khoảng trắng đặt ngoài math mode.
-
-XII. SỐ, SỐ THẬP PHÂN VÀ ĐƠN VỊ
-1. Các số trong nội dung toán học đặt trong $...$.
-2. Số lớn (từ hàng nghìn trở lên) dùng dấu cách mảnh \, để phân cách hàng nghìn:
-$12345$ → $12\,345$
-$100000$ → $100\,000$
-$46656$ → $46\,656$
-$2025$ → $2\,025$ nếu là số liệu thông thường.
-3. Không tách số nếu đó là năm học, mã bài hoặc chỉ số cần giữ nguyên ngữ nghĩa.
-4. Số thập phân dùng dấu phẩy trong ngoặc nhọn: $2,5$ → $2{,}5$ ; $812,5$ → $812{,}5$
-5. Đơn vị đặt ngoài math mode: 10cm → $10$ cm ; 240cm2 → $240$ cm$^2$ ; 50 000 đồng → $50\,000$ đồng ; 100 000 đồng/vé → $100\,000$ đồng/vé
-6. Lũy thừa: $2^3$ , $5^{20}$ , $\left(\dfrac{4}{9}\right)^5$
-
-XIII. TẬP HỢP, KHOẢNG VÀ DẤU PHÂN CÁCH
-1. Xóa khoảng trắng thừa: $\{1 ; 2 ; 3\}$ → $\{1;2;3\}$
-2. Chuẩn hóa: $(-\infty;1)$ , $[-2;3)$ , $\left[\dfrac{1}{3};+\infty\right)$
-3. Dùng dấu ; để phân cách các phần tử của tập hợp: $\{1;2;3\}$
-4. Dùng: $\{x\in\mathbb{R}\mid x<1\}$
-5. Khi cần chữ trong tập hợp, dùng: $\{x\in\mathbb{N}\mid x\text{ là số lẻ}\}$
-
-XIV. HÌNH HỌC
-1. Kí hiệu // đổi thành \parallel.
-2. Góc: góc $xOy$ → $\widehat{xOy}$. Khi đã dùng \widehat{...} thì bỏ chữ "góc" nếu câu vẫn tự nhiên.
-3. \angle AIB đổi thành \widehat{AIB}.
-4. Các điểm, tia, đường thẳng đặt đúng math mode: $A$, $B$, $M$, $N$, $Ox$, $Oy$ — mỗi tên một cặp $...$ riêng.
-5. Tam giác: $\triangle ABC$. Vuông góc: \perp.
-6. Giữ nguyên hình TikZ.
-
-XV. LỆNH MỞ VÀ ĐÓNG FILE ĐÁP ÁN
-1. Phần trắc nghiệm nhiều lựa chọn:
-\Opensolutionfile{ans}[ans/ten-file]
-...
-\Closesolutionfile{ans}
-2. Với đúng – sai và trả lời ngắn, mở và đóng đủ cả ans và ansbook:
-\Opensolutionfile{ans}[ans/ten-file]
-\Opensolutionfile{ansbook}[Ansbook/ten-file]
-...
-\Closesolutionfile{ans}
-\Closesolutionfile{ansbook}
-3. Không được đóng ansbook nếu chưa mở. Không tự xóa các lệnh mở/đóng file đáp án.
-
-XVI. MẪU KẾT QUẢ CHUẨN
-1. Trắc nghiệm nhiều lựa chọn:
-\subsection{Phần I.}
-\subsubsection{Câu trắc nghiệm nhiều phương án lựa chọn.}
-\setcounter{ex}{0}
-\Opensolutionfile{ans}[ans/ten-file]
-\begin{ex}
-Nội dung câu hỏi.
-\choice
-{Phương án A}
-{\True Phương án B}
-{Phương án C}
-{Phương án D}
-\loigiai{
-Lời giải.
-}
-\end{ex}
-\Closesolutionfile{ans}
-2. Trắc nghiệm đúng – sai:
-\subsection{Phần II.}
-\subsubsection{Câu trắc nghiệm đúng sai.}
-\setcounter{ex}{0}
-\Opensolutionfile{ans}[ans/ten-file]
-\Opensolutionfile{ansbook}[Ansbook/ten-file]
-\begin{ex}
-Nội dung chung.
-\choiceTF
-{\True Mệnh đề a}
-{Mệnh đề b}
-{\True Mệnh đề c}
-{Mệnh đề d}
-\loigiai{
-\begin{itemchoice}
-\itemch Lời giải ý a.
-\itemch Lời giải ý b.
-\itemch Lời giải ý c.
-\itemch Lời giải ý d.
-\end{itemchoice}
-}
-\end{ex}
-\Closesolutionfile{ans}
-\Closesolutionfile{ansbook}
-3. Trả lời ngắn:
-\subsection{Phần III.}
-\subsubsection{Câu trắc nghiệm trả lời ngắn}
-\setcounter{ex}{0}
-\Opensolutionfile{ans}[ans/ten-file]
-\Opensolutionfile{ansbook}[Ansbook/ten-file]
-\begin{ex}
-Nội dung câu hỏi.
-\shortans[oly]{Đáp án}
-\loigiai{
-Lời giải.
-}
-\end{ex}
-\Closesolutionfile{ans}
-\Closesolutionfile{ansbook}
-4. Tự luận:
-\subsection{Phần IV.}
-\subsubsection{Tự luận}
-\setcounter{bt}{0}
-\begin{bt}
-Nội dung bài toán.
-\begin{enumerate}
-\item Ý thứ nhất.
-\item Ý thứ hai.
-\end{enumerate}
-\loigiai{
-Lời giải.
-}
-\end{bt}
-
-XVII. CẤU TRÚC CHƯƠNG, BÀI, MỤC VÀ DẠNG
-1. Đổi \ind{CHƯƠNG II. SỐ THỰC} thành \chapter{SỐ THỰC} (bỏ chữ "CHƯƠNG" và số thứ tự vì lệnh \chapter tự đánh số). Áp dụng tương tự cho mọi trường hợp có từ CHƯƠNG: \ind{CHƯƠNG I. SỐ HỮU TỈ} → \chapter{SỐ HỮU TỈ}
-2. Đổi \inden{Bài 5. LÀM QUEN VỚI SỐ THẬP PHÂN VÔ HẠN TUẦN HOÀN} thành \section{LÀM QUEN VỚI SỐ THẬP PHÂN VÔ HẠN TUẦN HOÀN} (bỏ chữ "Bài" và số thứ tự). Áp dụng tương tự cho mọi trường hợp có từ Bài.
-3. Đổi \indam{A. LÝ THUYẾT.} thành \subsection{LÝ THUYẾT} (bỏ nhãn chữ cái và dấu chấm cuối). Áp dụng tương tự cho mọi mục A., B., C., ...: \indam{B. BÀI TẬP.} → \subsection{BÀI TẬP}
-4. Đổi \indam{1) Số thập phân hữu hạn và số thập phân vô hạn tuần hoàn.} thành \subsubsection{Số thập phân hữu hạn và số thập phân vô hạn tuần hoàn} (bỏ nhãn số và dấu chấm cuối). Áp dụng tương tự cho mọi mục 1), 2), 3), ...
-5. LƯU Ý: các quy tắc 1–4 ở mục này áp dụng cho CHƯƠNG, Bài, mục chữ cái và mục số. Riêng tiêu đề PHẦN I, PHẦN II, PHẦN III, PHẦN IV dùng dạng \subsection{Phần I.} và \subsubsection{...} như mục III (chữ "Phần" chỉ P hoa).
-6. Xóa toàn bộ các lệnh \setcounter{enumi}{...}, ví dụ \setcounter{enumi}{18} thì xóa cả dòng. Vẫn giữ \setcounter{ex}{0} và \setcounter{bt}{0}.
-7. Với mỗi bài tập, ghi số hiệu bài gốc thành comment ngay sau \begin{bt}, ví dụ nguồn là "Bài 12. Tính giá trị..." thì viết:
-\begin{bt}% Bài 12
-Tính giá trị...
-Comment dạng % Bài ... này được GIỮ LẠI (là ngoại lệ của quy tắc xóa comment ở mục II), và không giữ lại chữ "Bài 12." trong phần nội dung vì môi trường bt tự đánh số.
-8. Đổi \indam{Dạng 2. So sánh hai số thực} thành môi trường dang. QUAN TRỌNG VỀ VỊ TRÍ: môi trường dang chỉ bao phần MÔ TẢ/PHƯƠNG PHÁP của dạng (nếu có), và phải ĐÓNG LẠI NGAY bằng \end{dang} TRƯỚC khi bắt đầu các bài tập. Các bài tập \begin{bt}...\end{bt} của dạng đó đứng RIÊNG BÊN NGOÀI, SAU \end{dang} — TUYỆT ĐỐI KHÔNG lồng \begin{bt} vào trong \begin{dang}...\end{dang}. Mẫu đúng:
-\begin{dang}{So sánh hai số thực}
-Phần trình bày phương pháp/nội dung mô tả của dạng (nếu bản gốc có). Nếu dạng không có phần mô tả riêng thì để \begin{dang}{Tên dạng}\end{dang} rồi xuống dòng.
-\end{dang}
-\begin{bt}% Bài ...
-Nội dung bài tập thứ nhất của dạng.
-\loigiai{...}
-\end{bt}
-\begin{bt}% Bài ...
-Nội dung bài tập thứ hai của dạng.
-\loigiai{...}
-\end{bt}
-(bỏ chữ "Dạng" và số thứ tự vì môi trường dang tự đánh số). Áp dụng tương tự cho mọi Dạng 1, Dạng 2, Dạng 3, ... Nhắc lại: thứ tự đúng là \begin{dang}{...}...\end{dang} rồi MỚI tới các \begin{bt}...\end{bt}, các bt nằm ngoài dang.
-9. Phải thực hiện đầy đủ lời giải cho các bài trong môi trường bt. Khi trình bày tính toán cần xuống hàng thẳng cột thì dùng môi trường {align*}, ví dụ:
-\loigiai{
-\begin{align*}
-A&=2x+3\\
-&=2\cdot 1+3\\
-&=5
-\end{align*}
-}
-Không dùng {aligned}[t]. Chỉ dùng {align*} khi thật sự cần xuống hàng thẳng cột, còn lại vẫn viết công thức trong $...$ theo mục XI.
-
-XVIII. LƯU Ý CUỐI
-1. Không dư dấu $. Không sai cú pháp môi trường. Không để dòng trống.
-2. Không xóa lời giải. Không xóa \indam. Không tự sửa nội dung toán học.
-3. Không giữ nguồn đề, tên trường, dự án hoặc mã phân loại.
-4. Phần tự luận dùng bt. Phần trắc nghiệm dùng ex. Phần ví dụ dùng vd[Tên dạng].
-5. Đúng – sai dùng \choiceTF và itemchoice. Trả lời ngắn giữ \shortans[oly]{...}.
-6. Trình bày sạch, gọn, có thể sao chép và biên dịch ngay.
-"""
+LATEX_RULES = NORMALIZATION_POLICY + "\n" + read_rule("normalization.md")
 
 
 # ============================================================================
@@ -894,174 +588,14 @@ V. LƯU Ý CUỐI
 #  QUY TẮC VẼ HÌNH HỌC TIKZ (PROMT_VẼ_HÌNH)
 # ============================================================================
 
-GEOMETRY_TIKZ_RULES = r"""QUY TẮC VẼ HÌNH TIKZ CHO BÀI TOÁN HÌNH HỌC
-Khi trong tài liệu có HÌNH VẼ HÌNH HỌC (tam giác, tứ giác, đường tròn, hình không gian...), hãy VẼ LẠI hình đó bằng mã TikZ theo đúng các yêu cầu sau, đặt mã TikZ vào đúng vị trí của hình trong tài liệu:
-
-1) Tọa độ các điểm được khai báo bằng biến trong declare function, số biến không quá 8, không sử dụng tùy chọn scale.
-2) Các số trong tọa độ không quá 2 chữ số thập phân.
-3) Tọa độ các điểm phụ thuộc được xác định bằng phép biến hình:
-   - Trung điểm C của A, B:  \path ($(A)!0.5!(B)$) coordinate (C);
-   - Hình chiếu của E lên FG là H:  \path ($(F)!(E)!(G)$) coordinate (H);
-   - Giao điểm:  \path (intersection of A--B and C--D) coordinate (E);
-   - Đối xứng tâm (A, B đối xứng qua M):  \path ($(M)!-1!(B)$) coordinate (A);
-   - Đối xứng trục (B, A đối xứng qua CD):  \path ($(C)!(A)!(D)$) coordinate (Ah) (barycentric cs:A=1,Ah=-2) coordinate (B);
-   - Phép quay 60 độ biến B thành C quanh O:  \path ($(O)!1!60:(B)$) coordinate (C);
-   - Trọng tâm G của tam giác ABC:  \path (barycentric cs:A=1,B=1,C=1) coordinate (G);
-   - Trực tâm H của tam giác ABC:  \path ($(B)!(A)!(C)$) coordinate (AH) ($(A)!(B)!(C)$) coordinate (BH) (intersection of A--AH and B--BH) coordinate (H);
-   - Phân giác AD của góc A trong tam giác ABC:  \path ($(A)!1cm!(B)$) coordinate (AB) ($(A)!1cm!(C)$) coordinate (AC) ($(AB)!0.5!(AC)$) coordinate (At) (intersection of A--At and B--C) coordinate (D);
-   - Trung trực MN của AB:  \path ($(A)!0.5!(B)$) coordinate (AB) ($(AB)!1!90:(A)$) coordinate (M) ($(AB)!1!-90:(A)$) coordinate (N); \draw (M)--(N);
-4) Thứ tự vẽ: khai báo điểm → các ký hiệu vuông góc (thư viện angles) → độ dài → nét đứt → nét liền → hiển thị nhãn (tên điểm).
-5) Tên các điểm hiển thị bởi vòng lặp, vị trí tịnh tiến theo tọa độ cực:
-\foreach \x/\g in {S/90, A/135}{
-\draw[fill=black] (\x) circle (1pt) node[shift={(\g:7pt)},font=\footnotesize]{$\x$};}
-6) Chỗ khai báo giống nhau dùng \foreach để gọn. Thu gọn code ngắn nhất có thể. Bỏ các dòng giải thích có % ở trước.
-
-KÝ HIỆU:
-- Góc thường 1 nét:  \draw[thin] pic[draw, angle radius = 12pt]{angle = B--A--C};
-- Góc 2 nét:  \draw[thin] pic[draw, double, cap = butt, angle radius = 12pt]{angle = B--A--C};
-- Góc vuông:  \draw[thin] pic[draw, angle radius = 6pt]{right angle = B--A--C};
-- Nhiều góc vuông:  \foreach \x/\y/\z in {B/A/C,D/A/E}{ \draw[thin] pic[draw, angle radius = 6pt]{right angle = \x--\y--\z}; }
-- Kí hiệu đoạn thẳng bằng nhau (đặt ngay dưới \begin{tikzpicture}):
-\tikzset{ markx/.pic={\draw[thin] (45:.1)--(-135:.1) (-45:.1)--(135:.1);}, markl/.pic={\draw[thin] (90:.1)--(-90:.1);}, markll/.pic={ \draw[thin, shift={(180:.02)}] (90:.1)--(-90:.1); \draw[thin, shift={(0:.02)}] (90:.1)--(-90:.1); }, marklll/.pic={ \draw[thin, shift={(180:.03)}] (90:.1)--(-90:.1); \draw[thin] (90:.1)--(-90:.1); \draw[thin, shift={(0:.03)}] (90:.1)--(-90:.1); } }
-  Dùng:  \path (A)--(B) pic[pos = .5, sloped]{markl};   (1 gạch; markll: 2 gạch; marklll: 3 gạch)
-
-ĐƯỜNG TRÒN:
-- Tâm O bán kính 3:  \draw[name path = dtron1] (O) circle (3);
-- Tâm O qua điểm A:  \draw[name path = dtron1] let \p1=($(O)-(A)$) in (O) circle ({veclen(\x1,\y1)});
-- Tâm O đường kính AB:  \path ($(A)!0.5!(B)$) coordinate (O); \draw let \p1=($(O)-(A)$) in (O) circle ({veclen(\x1,\y1)});
-- Ngoại tiếp tam giác ABC:  \path ($(B)!(A)!(C)$) coordinate (AH) ($(A)!(B)!(C)$) coordinate (BH) (intersection of A--AH and B--BH) coordinate (Ht) (barycentric cs:A=1,B=1,C=1) coordinate (Gt) (barycentric cs:Gt=3,Ht=-1) coordinate (O); \draw let \p1=($(O)-(A)$) in (O) circle ({veclen(\x1,\y1)});
-- Tiếp tuyến tại A dài 5cm:  \begin{scope}[overlay] \path ($(A)!2.5cm!90:(O)$) coordinate (OA1) ($(A)!2.5cm!-90:(O)$) coordinate (OA2); \draw (O)--(A) (OA1)--(OA2); \end{scope}
-- Nửa đường tròn tâm O đường kính AB:  \path ($(A)!0.5!(B)$) coordinate (O); \pgfmathanglebetweenpoints{\pgfpointanchor{O}{center}}{\pgfpointanchor{A}{center}} \let\StartAngle\pgfmathresult \draw (A) let \p1 = ($(O)-(B)$), \n1 = {veclen(\x1,\y1)} in arc (\StartAngle:{\StartAngle+180}:{\n1});
-- Giao cát tuyến với đường tròn: xác định hình chiếu vuông góc từ tâm O xuống cát tuyến rồi lấy đối xứng.
-
-MẪU HÌNH CÓ SẴN (dùng làm khung khi phù hợp):
-- Tam giác ABC:
-\begin{tikzpicture}[declare function={a = 5; goc = 65; b = 0.65*a;}]
-\path (goc:b) coordinate (A) (0,0) coordinate (B) (a,0) coordinate (C);
-\draw (A)--(B)--(C)--cycle;
-\foreach \t/\g in {A/90,B/-90,C/-90}{ \draw[fill=white] (\t) circle (1pt) node[shift={(\g:7pt)},font=\scriptsize]{$\t$}; }
-\end{tikzpicture}
-- Tam giác vuông tại A:  \path ({goc}:r) coordinate (A) (180:r) coordinate (B) (0:r) coordinate (C);  với declare function={r = 3; goc = 110;} và pic right angle = B--A--C.
-- Tam giác cân tại A:  declare function={h = 4.5; a = 2.5;}  \path (0,h) coordinate (A) (-a,0) coordinate (B) (a,0) coordinate (C);  kèm kí hiệu markl trên AB, AC.
-- Tam giác nội tiếp đường tròn: dựng tâm O bằng giao 2 trung trực trong scope overlay rồi vẽ circle veclen.
-- Hình thang ABCD:  declare function={a=3; b=5; h=3.5; goc=-110;}  \path (0,0) coordinate (A) (a,0) coordinate (B) (goc:h) coordinate (D) ($(D)+(b,0)$) coordinate (C);
-- Hình bình hành ABCD:  declare function={a=5; b=3; goc=-120;}  \path (0,0) coordinate (A) (a,0) coordinate (B) (goc:b) coordinate (D) ($(D)+(B)$) coordinate (C);
-- Hình chữ nhật ABCD:  declare function={a=5; b=3;}  \path (0,0) coordinate (A) (a,0) coordinate (B) (0,-b) coordinate (D) ($(D)+(B)$) coordinate (C);
-- Hai tiếp tuyến SA, SB từ điểm S ngoài đường tròn (O): khai báo A=(goc:r), B=(-goc:r), dựng S bằng giao 2 đường vuông góc trong scope overlay, vẽ 2 pic right angle O--A--S và O--B--S.
-- Hình không gian (hình chóp...): khai báo đủ điểm bài cho + điểm sinh ra bằng intersection/milestone, nét khuất dùng dashed, nét thấy dùng nét liền, ví dụ mẫu:
-\begin{tikzpicture}[declare function={goc=225; a=3; b=5; h=5; sgoc=80;}]
-\path
-(0,0) coordinate (A)
-(goc:a) coordinate (D)
-(b,0) coordinate (B)
-($(D)+(B)-(A)$) coordinate (C)
-(sgoc:h) coordinate (S)
-(intersection of A--C and B--D) coordinate (O);
-\draw[dashed] (S)--(A)--(B) (A)--(D) (A)--(C) (S)--(O);
-\draw (S)--(B)--(C)--(D)--(S)--(C) (B)--(D);
-\foreach \x/\g in {S/90, A/135, B/-90, C/-40, D/180, O/-90}{
-\draw[fill=black] (\x) circle (1pt) node[shift={(\g:7pt)},font=\footnotesize]{$\x$};}
-\end{tikzpicture}
-"""
+GEOMETRY_TIKZ_RULES = read_rule("geometry.md")
 
 
 # ============================================================================
 #  QUY TẮC VẼ BIỂU ĐỒ TIKZ (cột đơn / cột ghép / 1-2 đường / tròn)
 # ============================================================================
 
-CHART_TIKZ_RULES = r"""QUY TẮC VẼ BIỂU ĐỒ TIKZ
-Khi trong tài liệu có BIỂU ĐỒ (cột, cột ghép, đường, tròn), hãy VẼ LẠI bằng TikZ theo chuẩn SGK với số liệu THẬT đọc từ biểu đồ gốc. Yêu cầu chung: trục có mũi tên chỉ chiều dương; lưới ngang gray!35 nhưng số trục màu đen (node độc lập, text=black); trục tung chỉ cao hơn giá trị lớn nhất một chút; giá trị vẽ = giá trị ghi = giá trị trục tung (không dùng giá trị giả); dùng declare function cho tham số kc (khoảng cách mốc), rc (rộng cột), kcy (tỉ lệ trục tung); tên biểu đồ chữ in đậm; bố cục cân đối chuẩn SGK.
-
-1. BIỂU ĐỒ CỘT ĐƠN — cột xanh blue!60, tâm cột trùng mốc, số trên đỉnh cột, tên đồ thị dưới trục hoành. Mẫu:
-\begin{tikzpicture}[>=stealth, declare function={kc=2.4; rc=1.2; kcy=0.25;}]
-\foreach \yt in {5,10,15,20,25}{ \draw[gray!35] (0,{\yt*kcy}) node[left,text=black]{\yt} -- +(9,0); }
-\foreach \i/\yt in {1/10,2/15,3/20}{ \fill[blue!60] ({\i*kc-0.5*rc},0) rectangle +(rc,{\yt*kcy}); \node[above=2pt] at (\i*kc,{\yt*kcy}) {\yt}; }
-\foreach \i in {0,1,2,3}{ \path (\i*kc,0) node[below=3pt]{\i}; }
-\draw[->] (0,0)--({3*kc+0.5*kc},0) node[below right=4pt]{Tên trục hoành};
-\draw[->] (0,0)--(0,{26*kcy}) node[above left]{Tên trục tung};
-\node[below=14pt, font=\bfseries] at ({(3*kc+0.5*kc)/2},0) {Tên đồ thị};
-\end{tikzpicture}
-
-2. BIỂU ĐỒ CỘT GHÉP (2 cột mỗi mốc) — hai cột đối xứng qua mốc, phân biệt bằng pattern (north east lines / vertical lines), không cột nào chạm trục tung. Mẫu:
-\begin{tikzpicture}[>=stealth, declare function={kc=2.6; rc=0.8; kcy=0.1;}]
-\foreach \yt in {10,20,30,40,50,60}{ \draw[gray!35] (0,{\yt*kcy}) node[left,text=black]{\yt} -- +(9.2,0); }
-\foreach \i/\a/\b in {1/10/20, 2/12/25, 3/14/30}{
-\draw[pattern=north east lines] ({\i*kc-rc},0) rectangle +(rc,{\a*kcy});
-\node[above=2pt] at ({\i*kc-0.5*rc},{\a*kcy}) {\a};
-\draw[blue,pattern=vertical lines,pattern color=blue] ({\i*kc},0) rectangle +(rc,{\b*kcy});
-\node[above=2pt] at ({\i*kc+0.5*rc},{\b*kcy}) {\b}; }
-\foreach \i in {0,1,2,3}{ \node[below=3pt] at (\i*kc,0) {\i}; }
-\draw[->] (0,0)--({3*kc+0.7*kc},0) node[below right=4pt]{Tên của trục hoành};
-\draw[->] (0,0)--(0,{62*kcy}) node[above left]{Tên của trục tung};
-\node[below=16pt,font=\bfseries] at ({(3*kc+0.7*kc)/2},0) {Tên đồ thị};
-\end{tikzpicture}
-
-3. BIỂU ĐỒ ĐƯỜNG 1 LINE — đường xanh nét liền đậm, chấm tròn tại điểm, dóng nét đứt xuống trục hoành, giá trị gần điểm, ghi số 0 tại gốc, tên đồ thị phía trên. Mẫu:
-\begin{tikzpicture}[>=stealth, declare function={ox=-0.6; kc=2.4; kcy=0.2;}]
-\foreach \y in {5,10,15,20,25,30}{ \draw[gray!35] (0,{\y*kcy}) -- +(9.5,0); \node[left,text=black] at (0,{\y*kcy}) {\y}; }
-\path ({ox+kc},{10*kcy}) coordinate (A);
-\foreach[count=\i] \yt/\xt in {10/1, 15/2, 20/3}{
-\draw[blue,very thick] (A)--({ox+\i*kc},{\yt*kcy}) coordinate (A);
-\draw[blue,dashed] ({ox+\i*kc},0)--({ox+\i*kc},{\yt*kcy});
-\fill[blue] ({ox+\i*kc},0) circle (1.2pt) ({ox+\i*kc},{\yt*kcy}) circle (1.8pt);
-\node[below=4pt] at ({ox+\i*kc},0) {\xt};
-\node[above=4pt] at ({ox+\i*kc},{\yt*kcy}) {\yt}; }
-\draw[->] (0,0)--(9.5,0) node[below right=4pt]{Tên của trục hoành};
-\draw[->] (0,0)--(0,{32*kcy}) node[above left]{Tên của trục tung};
-\node[left] at (0,0) {0};
-\node[font=\bfseries,align=center] at (4.75,{35*kcy}) {Tên đồ thị};
-\end{tikzpicture}
-
-4. BIỂU ĐỒ ĐƯỜNG 2 LINE — đường 1 xanh nét đứt đậm, đường 2 cam nét liền đậm, chung hệ trục và tỉ lệ, chú giải đặt ngoài đồ thị (dưới), tên đồ thị in đậm phía trên. Mẫu:
-\begin{tikzpicture}[>=stealth, declare function={ox=-0.6; kc=2.6; kcy=0.12;}]
-\foreach \y in {20,40,60,80,100}{ \draw[gray!35] (0,{\y*kcy}) -- +(11,0); \node[left,text=black] at (0,{\y*kcy}) {\y}; }
-\path ({ox+kc},{50*kcy}) coordinate (A);
-\foreach[count=\i] \y/\x in {50/1,60/2,47/3,70/4}{
-\draw[blue,ultra thick,dashed] (A)--({ox+\i*kc},{\y*kcy}) coordinate (A);
-\fill[blue] ({ox+\i*kc},{\y*kcy}) circle (2pt);
-\node[below right=3pt] at ({ox+\i*kc},{\y*kcy}) {\y};
-\node[below=4pt] at ({ox+\i*kc},0) {\x}; }
-\path ({ox+kc},{60*kcy}) coordinate (B);
-\foreach[count=\i] \y in {60,40,55,88}{
-\draw[orange!85!black,ultra thick] (B)--({ox+\i*kc},{\y*kcy}) coordinate (B);
-\fill[orange!85!black] ({ox+\i*kc},{\y*kcy}) circle (2pt);
-\node[above=4pt] at ({ox+\i*kc},{\y*kcy}) {\y}; }
-\draw[->] (0,0)--(11,0);
-\draw[->] (0,0)--(0,{105*kcy});
-\node[left] at (0,0) {0};
-\begin{scope}[shift={(2.2,-1.2)}]
-\draw[blue,ultra thick,dashed] (0,0)--+(1.2,0); \node[right] at (1.4,0) {Chú giải 1};
-\draw[orange!85!black,ultra thick] (6,0)--+(1.2,0); \node[right] at (7.4,0) {Chú giải 2};
-\end{scope}
-\node[font=\bfseries,align=center] at (5.5,{112*kcy}) {Tên đồ thị};
-\end{tikzpicture}
-
-5. BIỂU ĐỒ TRÒN — bắt đầu góc 90° (thẳng lên), lát thứ nhất về phía phải, vẽ theo chiều kim đồng hồ, góc mỗi phần = phần trăm × 3.6°, phân biệt bằng pattern (dots, north east lines, crosshatch, horizontal lines, vertical lines — rõ khi in đen trắng), nhãn % trên nền trắng tại trung điểm góc lát, chú giải bên phải (không ghi % trong chú giải), tên biểu đồ in đậm phía trên. Mẫu:
-\begin{tikzpicture}[join=round, cap=round, font=\scriptsize]
-\def\R{3}
-\def\gocbd{90}
-\def\patA{dots}
-\def\patB{north east lines}
-\def\patC{crosshatch}
-\def\patD{horizontal lines}
-\foreach \name/\p/\pat [count=\i from 0] in
-{%
-{Phần 1}/43/\patA,
-{Phần 2}/36/\patB,
-{Phần 3}/14/\patC,
-{Phần 4}/7/\patD
-}
-{
-\pgfmathsetmacro\gockt{\gocbd-\p*3.6}
-\draw[pattern=\pat] (0,0) -- (\gocbd:\R) arc (\gocbd:\gockt:\R) -- cycle;
-\node[fill=white,inner sep=1pt] at ({(\gocbd+\gockt)/2}:0.65*\R) {\p\%};
-\draw[pattern=\pat] (\R+1.5,\R-0.7*\i) rectangle +(0.5,-0.5);
-\node[right] at (\R+2.1,\R-0.7*\i-0.25) {\name};
-\global\let\gocbd=\gockt
-}
-\node[above=10pt,font=\bfseries] at (current bounding box.north) {Tên biểu đồ};
-\end{tikzpicture}
-"""
+CHART_TIKZ_RULES = read_rule("charts.md")
 
 # ============================================================================
 #  GHÉP PROMPT (quy tắc gốc + quy tắc bổ sung của người dùng)
@@ -1092,7 +626,7 @@ def build_system_prompt(cfg, task):
         parts = [LATEX_RULES, GEOMETRY_TIKZ_RULES, CHART_TIKZ_RULES,
                  custom_rules_text(cfg, "latex")]
     else:
-        parts = [WORD_RULES, custom_rules_text(cfg, "word")]
+        parts = [WORD_NORMALIZATION_POLICY, WORD_RULES, custom_rules_text(cfg, "word")]
     # quy tắc riêng của trang Làm đẹp Word (gõ thẳng trên trang, tự lưu)
     if task == "beautyword":
         rr = (cfg.get("beautify_word_rules") or "").strip()
@@ -3535,62 +3069,10 @@ class SettingsDialog(QDialog):
         b_test.clicked.connect(self.test_connection)
         lay.addRow("", b_test)
 
-        line = QFrame(); line.setFrameShape(QFrame.HLine)
-        line.setStyleSheet("color:#3a414d;")
-        lay.addRow(line)
-
-        self.sp_temp = QDoubleSpinBox()
-        self.sp_temp.setRange(0.0, 2.0); self.sp_temp.setSingleStep(0.1)
-        self.sp_temp.setValue(float(cfg.get("temperature", 0.1)))
-        lay.addRow("Temperature:", self.sp_temp)
-        self.sp_tokens = QSpinBox()
-        self.sp_tokens.setRange(256, 131072)
-        self.sp_tokens.setValue(int(cfg.get("max_output_tokens", 65536)))
-        lay.addRow("Giới hạn token đầu ra:", self.sp_tokens)
-        self.sp_timeout = QSpinBox()
-        self.sp_timeout.setRange(5, 600)
-        self.sp_timeout.setValue(int(cfg.get("timeout", 300)))
-        self.sp_timeout.setSuffix(" giây")
-        lay.addRow("Thời gian chờ mỗi yêu cầu AI:", self.sp_timeout)
-
-        self.sp_retry = QSpinBox()
-        self.sp_retry.setRange(1, 10)
-        self.sp_retry.setValue(int(cfg.get("retries", 4)))
-        lay.addRow("Số lần thử lại khi lỗi:", self.sp_retry)
-
-        self.sp_wait = QDoubleSpinBox()
-        self.sp_wait.setRange(0.0, 120.0); self.sp_wait.setSingleStep(0.5)
-        self.sp_wait.setSuffix(" giây")
-        self.sp_wait.setValue(float(cfg.get("wait_between_pages", 6.0)))
-        lay.addRow("Nghỉ giữa các trang/phần:", self.sp_wait)
-        note = QLabel("Key Gemini miễn phí bị giới hạn số lượt/phút — nên để "
-                      "6–10 giây để tránh lỗi 429.")
-        note.setStyleSheet("color:#9aa4b2;")
-        note.setWordWrap(True)
-        lay.addRow("", note)
-
-        self.sp_chunk = QSpinBox()
-        self.sp_chunk.setRange(2000, 40000); self.sp_chunk.setSingleStep(1000)
-        self.sp_chunk.setValue(int(cfg.get("chunk_chars", 9000)))
-        lay.addRow("Độ dài mỗi phần Word (ký tự):", self.sp_chunk)
-
-        self.chk_word2pdf = QCheckBox(
-            "Word → LaTeX qua PDF (mở Word ngầm xuất PDF, vẽ được cả hình)")
+        self.chk_word2pdf = QCheckBox("Giữ hình khi chuyển Word qua PDF")
         self.chk_word2pdf.setChecked(bool(cfg.get("auto_word2pdf", True)))
-        self.chk_word2pdf.setToolTip(
-            "Chỉ chạy trên Windows có Microsoft Word. Khi bật, chọn file .docx "
-            "xong app tự mở Word NGẦM (không hộp thoại, không phải bấm gì) xuất "
-            "ra PDF, rồi chuyển như PDF → LaTeX — AI đọc được cả công thức lẫn "
-            "HÌNH và vẽ lại bằng TikZ. Cần: pip install pywin32.\n"
-            "Nếu tắt: app đọc trực tiếp .docx (chỉ chữ + công thức OMML, KHÔNG "
-            "có hình).")
+        self.chk_word2pdf.setToolTip("Cần Microsoft Word trên máy. Tắt để đọc chữ và công thức trực tiếp từ DOCX.")
         lay.addRow("Word → LaTeX:", self.chk_word2pdf)
-        mt_note = QLabel("Chỉ trên Windows có Microsoft Word. Xuất PDF chạy "
-                         "hoàn toàn ngầm — không phải bấm nút nào. Nhờ đi qua "
-                         "PDF nên vẽ được cả hình hình học/biểu đồ bằng TikZ.")
-        mt_note.setStyleSheet("color:#9aa4b2;")
-        mt_note.setWordWrap(True)
-        lay.addRow("", mt_note)
 
         # Hàng nút Lưu/Hủy CỐ ĐỊNH dưới cùng (ngoài vùng cuộn)
         btns = QDialogButtonBox(
@@ -3600,7 +3082,7 @@ class SettingsDialog(QDialog):
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
         btn_bar = QWidget()
-        btn_bar.setStyleSheet("background:#171a21; border-top:1px solid #232937;")
+        btn_bar.setStyleSheet("background:#254CB0; border-top:1px solid #6B8BDE;")
         bh = QHBoxLayout(btn_bar)
         bh.setContentsMargins(18, 10, 18, 10)
         bh.addStretch(1)
@@ -3608,6 +3090,7 @@ class SettingsDialog(QDialog):
         outer.addWidget(btn_bar)
 
         self._load_provider_fields(self._pid)
+        polish(self)
 
     # ----- quản lý các dòng nhập key -----
     def _add_key_row(self, text="", focus=False):
@@ -3919,12 +3402,6 @@ class SettingsDialog(QDialog):
         self._stash_fields()
         self.cfg["provider"] = self._pid
         self.cfg["providers"] = self._store
-        self.cfg["temperature"] = self.sp_temp.value()
-        self.cfg["max_output_tokens"] = self.sp_tokens.value()
-        self.cfg["timeout"] = self.sp_timeout.value()
-        self.cfg["retries"] = self.sp_retry.value()
-        self.cfg["wait_between_pages"] = self.sp_wait.value()
-        self.cfg["chunk_chars"] = self.sp_chunk.value()
         self.cfg["auto_word2pdf"] = self.chk_word2pdf.isChecked()
         save_cfg(self.cfg)
         reset_key_states()
@@ -3959,6 +3436,7 @@ class RuleEditDialog(QDialog):
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
         lay.addWidget(btns)
+        polish(self)
 
     def get(self):
         return self.cb_group.currentData(), self.ed_text.toPlainText().strip()
@@ -4014,6 +3492,7 @@ class RulesDialog(QDialog):
         row.addWidget(b_close)
         lay.addLayout(row)
         self.reload()
+        polish(self)
 
     def rules(self):
         return self.cfg.setdefault("custom_rules", [])
@@ -4161,6 +3640,11 @@ TASKS = {
     },
 }
 
+TASKS["word2latex"]["desc"] = "Chọn tệp Word để chuyển nội dung và công thức sang LaTeX."
+TASKS["beautyword"]["title"] = "Chuẩn hóa code Word"
+TASKS["beautyword"]["desc"] = "Giữ nội dung, thống nhất mã công thức và cách trình bày theo quy tắc Word hiện có."
+TASKS["beautylatex"]["title"] = "Chuẩn hóa code LaTeX"
+
 
 class ConvertPage(QWidget):
     def __init__(self, main, task):
@@ -4182,6 +3666,7 @@ class ConvertPage(QWidget):
 
         title = QLabel(self.meta["title"])
         title.setStyleSheet("font-size:22px; font-weight:bold;")
+        title.setObjectName("pageTitle")
         lay.addWidget(title)
         desc = QLabel(self.meta["desc"])
         desc.setWordWrap(True)
@@ -4211,12 +3696,12 @@ class ConvertPage(QWidget):
             lay.addLayout(src_row)
 
         # Ô nhập cho "Làm đẹp Word"
-        splitter = QSplitter(Qt.Vertical)
+        splitter = QSplitter(Qt.Horizontal)
         self.ed_rules = None
         if self.meta["input"] == "text_or_docx":
             in_box = QWidget(); iv = QVBoxLayout(in_box)
             iv.setContentsMargins(0, 0, 0, 0)
-            iv.addWidget(QLabel("Nội dung cần làm đẹp (dán vào đây):"))
+            iv.addWidget(QLabel("Code Word gốc"))
             self.ed_input = QPlainTextEdit()
             self.ed_input.setPlaceholderText(
                 "Dán nội dung Word cần chuẩn hóa vào đây, "
@@ -4226,7 +3711,7 @@ class ConvertPage(QWidget):
 
             # ô quy tắc bổ sung riêng cho trang Làm đẹp Word (gõ thẳng, tự lưu)
             self.chk_rule = QCheckBox(
-                "📝 Quy tắc bổ sung riêng cho trang này (gõ thẳng, tự lưu)")
+                "Quy tắc thêm")
             lay.addWidget(self.chk_rule)
             self.ed_rules = QPlainTextEdit()
             self.ed_rules.setMaximumHeight(90)
@@ -4236,7 +3721,7 @@ class ConvertPage(QWidget):
             cfg0 = load_cfg()
             self.ed_rules.setPlainText(cfg0.get("beautify_word_rules", ""))
             self.ed_rules.setVisible(bool(cfg0.get("beautify_word_rules", "")))
-            self.chk_rule.setChecked(self.ed_rules.isVisible())
+            self.chk_rule.setChecked(bool(cfg0.get("beautify_word_rules", "")))
             self.chk_rule.toggled.connect(self.ed_rules.setVisible)
             self.ed_rules.textChanged.connect(self._save_word_rules)
             lay.addWidget(self.ed_rules)
@@ -4245,7 +3730,7 @@ class ConvertPage(QWidget):
 
         # Nút chạy / dừng + tiến trình
         run_row = QHBoxLayout()
-        self.b_start = QPushButton("▶ Bắt đầu chuyển đổi")
+        self.b_start = QPushButton("Bắt đầu")
         self.b_start.setObjectName("primary")
         self.b_start.clicked.connect(self.start)
         self.b_stop = QPushButton("⏹ Dừng")
@@ -4269,7 +3754,7 @@ class ConvertPage(QWidget):
         out_box = QWidget(); ov = QVBoxLayout(out_box)
         ov.setContentsMargins(0, 0, 0, 0)
         out_head = QHBoxLayout()
-        out_head.addWidget(QLabel("<b>Kết quả (full code):</b>"))
+        out_head.addWidget(QLabel("Kết quả"))
         out_head.addStretch(1)
         self.b_copy = QPushButton("📋 Sao chép")
         self.b_copy.clicked.connect(self.copy_result)
@@ -4949,36 +4434,7 @@ DANG_LIST = ["Khác", "Đồ thị", "Thống kê", "Đường tròn", "Tam giá
 
 # Preamble ĐẦY ĐỦ mặc định — giống hệt file main mà thầy vẫn dùng để biên dịch,
 # nhờ vậy hình trong TikZ Manager render y như trong tài liệu thật.
-DEFAULT_FULL_PREAMBLE = r"""\documentclass[tikz, border=3mm]{standalone}
-\usepackage{fouriernc}
-\usepackage[utf8]{vietnam}
-\usepackage{amsmath, amssymb}
-\usepackage{tikz, tikz-3dplot, tkz-tab, tkz-euclide, tabvar, pgfplots, esvect}
-\usetikzlibrary{shadings, fadings, shadows, shapes, shapes.geometric, arrows,
-  arrows.meta, calc, intersections, angles, quotes, patterns,
-  decorations.text, decorations.pathmorphing, decorations.pathreplacing,
-  decorations.markings, backgrounds, positioning, fit, petri, mindmap, matrix,
-  circuits.ee.IEC, pgfplots.fillbetween}
-\usepgfplotslibrary{fillbetween}
-\pgfplotsset{compat=newest}
-\usepackage{fontawesome}
-\usepackage[unicode]{hyperref}
-% Phím Casio
-\renewcommand\boxed[1]{%
-    \tikz[baseline=(key.base)]
-    \node[%
-    draw,
-    fill=black!40,
-    drop shadow={shadow xshift=0.25ex,shadow yshift=-0.25ex,fill=black!90,opacity=0.75},
-    rectangle,minimum width=0.6cm,minimum height=0.6cm,
-    rounded corners=2pt,
-    inner sep=1pt,
-    line width=0.5pt,
-    font=\sffamily
-    ](key) {\color{white}#1\strut}
-    ;
-}
-"""
+DEFAULT_FULL_PREAMBLE = '\\documentclass[tikz,border=4mm]{standalone}\n\\usepackage[T5]{fontenc}\n\\usepackage[utf8]{inputenc}\n\\usepackage[vietnamese]{babel}\n\\usepackage{amsmath,amssymb}\n\\usepackage{tikz}\n\\usetikzlibrary{calc,intersections,angles,quotes,patterns,through,arrows.meta,positioning,decorations.markings}\n'
 
 
 TZ_DEFAULT_CFG = {
@@ -5869,10 +5325,10 @@ class TikzHighlighter(QSyntaxHighlighter):
                 f.setFontItalic(True)
             return f
 
-        self.rules.append((QRegularExpression(r"\\[a-zA-Z@]+"), fmt("#82aaff", True)))
-        self.rules.append((QRegularExpression(r"\\(begin|end)\{[^}]*\}"), fmt("#c792ea", True)))
-        self.rules.append((QRegularExpression(r"[{}\[\]]"), fmt("#ffcb6b")))
-        self.rules.append((QRegularExpression(r"(?<![\\a-zA-Z])-?\d+(\.\d+)?"), fmt("#f78c6c")))
+        self.rules.append((QRegularExpression(r"\\[a-zA-Z@]+"), fmt("#244BB5", True)))
+        self.rules.append((QRegularExpression(r"\\(begin|end)\{[^}]*\}"), fmt("#7943A8", True)))
+        self.rules.append((QRegularExpression(r"[{}\[\]]"), fmt("#8C6515")))
+        self.rules.append((QRegularExpression(r"(?<![\\a-zA-Z])-?\d+(\.\d+)?"), fmt("#B24A26")))
         self.rules.append((QRegularExpression(r"%[^\n]*"), fmt("#69766f", italic=True)))
 
     def highlightBlock(self, text):
@@ -6019,12 +5475,13 @@ class TikzSettingsDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         bar = QWidget()
-        bar.setStyleSheet("background:#171a21; border-top:1px solid #232937;")
+        bar.setStyleSheet("background:#254CB0; border-top:1px solid #6B8BDE;")
         bh = QHBoxLayout(bar)
         bh.setContentsMargins(18, 10, 18, 10)
         bh.addStretch(1)
         bh.addWidget(bb)
         outer.addWidget(bar)
+        polish(self)
 
     def apply(self):
         self.cfg["latex_cmd"] = self.ed_latex.text().strip() or "pdflatex"
@@ -6067,6 +5524,7 @@ class FigureInfoDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addRow(bb)
+        polish(self)
 
     def values(self):
         return {"name": self.ed_name.text().strip() or "Hình mới",
@@ -6105,6 +5563,7 @@ class ProblemDialog(QDialog):
         self.out.setPlaceholderText("Code TikZ sẽ hiện ở đây...")
         lay.addWidget(self.out, 2)
         TikzHighlighter(self.out.document())
+        polish(self)
 
     def generate(self):
         prob = self.ed.toPlainText().strip()
@@ -6151,6 +5610,7 @@ class ScanDialog(QDialog):
         self.setWindowTitle("Quét hình TikZ trong folder chứa file .tex")
         self.resize(1250, 720)
         self._build_ui()
+        polish(self)
 
     # ---------------- UI ----------------
     def _build_ui(self):
@@ -6609,159 +6069,53 @@ class TikzManagerPanel(QWidget):
         return b
 
     def _build_ui(self):
-        root = QHBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
+        ui_layout.gallery(self, ui_api())
 
-        # ------- Sidebar trái -------
-        side = QVBoxLayout()
-        side.setSpacing(8)
-        title = QLabel("◯ TikZ Manager")
-        title.setStyleSheet("font-size:22px; font-weight:bold;")
-        side.addWidget(title)
-        sub = QLabel("Ngân hàng hình toán thực tế")
-        sub.setStyleSheet("color:#9aa;")
-        side.addWidget(sub)
+    def open_figure_editor(self, fig):
+        self._load_fig(fig)
+        self.open_editor()
 
-        self.ed_search = QLineEdit()
-        self.ed_search.setPlaceholderText("Tìm kiếm...")
-        self.ed_search.textChanged.connect(self.refresh_list)
-        self.ed_search.returnPressed.connect(self.semantic_search)
-        side.addWidget(self.ed_search)
+    def open_editor(self, *_):
+        if self.current_fig is None:
+            QMessageBox.information(self, "Hình TikZ", "Chọn một hình để xem hoặc chỉnh sửa.")
+            return
+        self._editor_dialog.setWindowTitle(self.current_fig.get("name", "Hình TikZ"))
+        polish(self._editor_dialog)
+        self._editor_dialog.exec()
 
-        self.cb_lop = QComboBox()
-        self.cb_lop.addItems(["Tất cả"] + LOP_LIST)
-        self.cb_lop.currentIndexChanged.connect(self.refresh_list)
-        side.addWidget(self.cb_lop)
-
-        self.cb_loai = QComboBox()
-        self.cb_loai.addItems(["Tất cả chủ đề"] + LOAI_LIST)
-        self.cb_loai.currentIndexChanged.connect(self.refresh_list)
-        side.addWidget(self.cb_loai)
-
-        self.chk_ai = QCheckBox("Tìm theo ngữ nghĩa (AI)")
-        self.chk_ai.setToolTip("Tick rồi gõ câu hỏi vào ô tìm kiếm, bấm Enter.")
-        side.addWidget(self.chk_ai)
-
-        # tab Danh sách / Thư viện ảnh
-        tabrow = QHBoxLayout()
-        self.btn_tab_list = QPushButton("Danh sách")
-        self.btn_tab_grid = QPushButton("Thư viện ảnh")
-        self.btn_tab_list.setCheckable(True)
-        self.btn_tab_grid.setCheckable(True)
-        self.btn_tab_list.setChecked(True)
-        self.btn_tab_list.clicked.connect(lambda: self.switch_view(0))
-        self.btn_tab_grid.clicked.connect(lambda: self.switch_view(1))
-        tabrow.addWidget(self.btn_tab_list)
-        tabrow.addWidget(self.btn_tab_grid)
-        side.addLayout(tabrow)
-
-        self.lb_auto = QLabel("")
-        self.lb_auto.setObjectName("providertag")
-        self.lb_auto.setWordWrap(True)
-        self.lb_auto.setVisible(False)
-        side.addWidget(self.lb_auto)
-        side.addWidget(self._sidebar_button("🖼  Xem hình / render đã chọn (F5)",
-                                            self.render_selected))
-        side.addWidget(self._sidebar_button("➕  Thêm hình mới", self.add_figure))
-        side.addWidget(self._sidebar_button("🤖  Tạo hình từ đề bài", self.figure_from_problem))
-        side.addWidget(self._sidebar_button("📂  Nhập macro mới...", self.import_macro))
-        side.addWidget(self._sidebar_button("🗂  Tạo thumbnail (nền)", self.build_thumbs))
-        side.addWidget(self._sidebar_button("🤖  AI nhận dạng Khối | Bài",
-                                            self.ai_nhan_dang))
-        side.addWidget(self._sidebar_button("↺  Thử lại hình lỗi",
-                                            self.retry_bad, primary=False))
-        side.addWidget(self._sidebar_button("📋  Copy code", self.copy_code))
-        side.addWidget(self._sidebar_button("☑  Chọn tất cả (đang hiện)",
-                                            self.select_all_rows))
-        side.addWidget(self._sidebar_button("☐  Bỏ chọn", self.clear_selection))
-        side.addWidget(self._sidebar_button("🗑  Xóa hình đã chọn",
-                                            self.delete_figure))
-        side.addStretch(1)
-        side.addWidget(self._sidebar_button("⚙  Cài đặt & API", self.open_settings,
-                                            primary=False))
-        side.addWidget(self._sidebar_button("🔍  Quét folder .tex...", self.open_scan,
-                                            primary=False))
-        self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("color:#8a8;")
-        side.addWidget(self.lbl_status)
-
-        sidew = QWidget()
-        sidew.setLayout(side)
-        sidew.setFixedWidth(280)
-        root.addWidget(sidew)
-
-        # ------- Giữa: danh sách / lưới -------
-        self.stack = QStackedWidget()
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(
-            ["Tên hình", "Hình ảnh", "Khối lớp", "Tên bài học"])
-        hh = self.table.horizontalHeader()
-        # cột kéo giãn được bằng chuột -> khi kéo rộng sẽ có thanh cuộn ngang
-        for c in range(4):
-            hh.setSectionResizeMode(c, QHeaderView.Interactive)
-        self.table.setColumnWidth(0, 260)          # tên hình
-        self.table.setColumnWidth(1, THUMB_COL_W)  # ảnh
-        self.table.setColumnWidth(2, 80)           # khối lớp
-        self.table.setColumnWidth(3, 300)          # tên bài học
-        hh.setStretchLastSection(False)
-        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.table.verticalHeader().setDefaultSectionSize(THUMB_ROW_H)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        # cho chọn NHIỀU dòng (Ctrl/Shift hoặc nút Chọn tất cả) để xóa hàng loạt
-        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setIconSize(QSize(THUMB_COL_W - 12, THUMB_ROW_H - 10))
-        self.table.setWordWrap(True)
-        self.table.verticalHeader().setVisible(False)
-        self.table.itemSelectionChanged.connect(self.on_select)
-        self.table.itemDoubleClicked.connect(self.edit_info)
-        self.stack.addWidget(self.table)
-
-        self.grid = QListWidget()
-        self.grid.setViewMode(QListWidget.IconMode)
-        self.grid.setIconSize(QSize(170, 130))
-        self.grid.setResizeMode(QListWidget.Adjust)
-        self.grid.setSpacing(10)
-        self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.grid.itemSelectionChanged.connect(self.on_select_grid)
-        self.stack.addWidget(self.grid)
-        root.addWidget(self.stack, 5)
-
-        # ------- Phải: code + xem trước -------
-        right = QSplitter(Qt.Vertical)
-        top = QWidget()
-        tl = QVBoxLayout(top)
-        tl.setContentsMargins(0, 0, 0, 0)
-        lb = QLabel("Code TikZ — sửa trực tiếp rồi bấm F5")
-        lb.setStyleSheet("font-weight:bold; font-size:15px;")
-        tl.addWidget(lb)
-        self.editor = QPlainTextEdit()
-        self.editor.setPlaceholderText("\\begin{tikzpicture}...\\end{tikzpicture}")
-        f = QFont("Consolas" if os.name == "nt" else "Monospace")
-        f.setStyleHint(QFont.Monospace)
-        f.setPointSize(11)
-        self.editor.setFont(f)
-        self.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
-        TikzHighlighter(self.editor.document())
-        tl.addWidget(self.editor)
-        right.addWidget(top)
-
-        bot = QWidget()
-        bl = QVBoxLayout(bot)
-        bl.setContentsMargins(0, 0, 0, 0)
-        lb2 = QLabel("Xem trước")
-        lb2.setStyleSheet("font-weight:bold; font-size:15px;")
-        bl.addWidget(lb2)
-        self.preview = PreviewPane()
-        bl.addWidget(self.preview)
-        right.addWidget(bot)
-        right.setSizes([420, 420])
-        root.addWidget(right, 6)
-
-        sc_f5 = QShortcut(QKeySequence(Qt.Key_F5), self,
-                          activated=self.render_selected)
-        sc_f5.setContext(Qt.WidgetWithChildrenShortcut)
+    def save_current_code(self):
+        code = self.editor.toPlainText().strip()
+        if not code:
+            QMessageBox.warning(self._editor_dialog, "Chưa có code", "Nhập code TikZ trước khi lưu.")
+            return
+        if self.current_fig is None:
+            dlg = FigureInfoDialog(self._editor_dialog, title="Lưu hình vừa tạo")
+            if dlg.exec() != QDialog.Accepted:
+                return
+            fig = {"id": new_id(), "code": code, "source": "AI",
+                   "created": time.strftime("%Y-%m-%d %H:%M"), **dlg.values()}
+            self.library.append(fig)
+            try:
+                save_library(self.library)
+            except Exception as exc:
+                self.library.remove(fig)
+                QMessageBox.warning(self._editor_dialog, "Chưa lưu được", str(exc))
+                return
+            self.current_fig = fig
+        previous = self.current_fig.get("code", "")
+        self.current_fig["code"] = code
+        try:
+            save_library(self.library)
+        except Exception as exc:
+            self.current_fig["code"] = previous
+            QMessageBox.warning(self._editor_dialog, "Chưa lưu được", str(exc))
+            return
+        if code != previous:
+            thumb = os.path.join(THUMB_DIR, self.current_fig["id"] + ".png")
+            if os.path.isfile(thumb):
+                os.remove(thumb)
+        self.refresh_list()
+        self.lbl_status.setText("Đã lưu code hình.")
 
     # ---------------- Danh sách ----------------
     def _clear_semantic_results(self, *_):
@@ -6843,6 +6197,8 @@ class TikzManagerPanel(QWidget):
         self.btn_tab_grid.setChecked(idx == 1)
 
     def _load_fig(self, fig):
+        # Qt item data can return a copy; edits must target the saved library object.
+        fig = next((entry for entry in self.library if entry.get("id") == fig.get("id")), fig)
         self.current_fig = fig
         self.editor.setPlainText(fig.get("code", ""))
         thumb = os.path.join(THUMB_DIR, fig["id"] + ".png")
@@ -6933,6 +6289,7 @@ class TikzManagerPanel(QWidget):
         save_library(self.library)
         self.refresh_list()
         self._load_fig(fig)
+        self.open_editor()
 
     def edit_info(self, *_):
         if not self.current_fig:
@@ -6950,7 +6307,9 @@ class TikzManagerPanel(QWidget):
             return
         self.current_fig = None
         self.editor.setPlainText(dlg.result_code)
+        self._editor_dialog.setWindowTitle("Hình vừa tạo")
         self.render_current()
+        self._editor_dialog.exec()
 
     def import_macro(self):
         text, ok = QInputDialog.getMultiLineText(
@@ -7319,125 +6678,7 @@ class TikzManagerPanel(QWidget):
 #  GIAO DIỆN — QSS CHUNG
 # ============================================================================
 
-QSS = """
-QMainWindow, QDialog { background: #14161c; }
-QDialog QWidget { background: transparent; color: #e6e9ef; }
-QScrollArea, QScrollArea > QWidget > QWidget { background: #14161c; }
-QAbstractScrollArea { background: #14161c; }
-QAbstractItemView { background: #1d212b; color: #e6e9ef; }
-QMessageBox { background: #1d212b; color: #e6e9ef; }
-QMessageBox QLabel { color: #e6e9ef; background: transparent; }
-QInputDialog, QInputDialog QLabel { background: #1d212b; color: #e6e9ef; }
-QFileDialog { background: #14161c; color: #e6e9ef; }
-QCheckBox, QRadioButton { color: #e6e9ef; background: transparent; }
-QCheckBox::indicator, QRadioButton::indicator {
-  width: 15px; height: 15px;
-  border: 1px solid #47506a; border-radius: 3px; background: #1d212b; }
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {
-  background: #3d7dd8; border-color: #5b8def; }
-QCheckBox::indicator:disabled { border-color: #333b4d; background: #191d25; }
-QGroupBox { color: #e6e9ef; }
-QTabWidget > QWidget { background: #14161c; }
-QWidget { color: #e6e9ef; font-size: 14px;
-  font-family: 'Segoe UI', 'Inter', sans-serif; }
-QLabel#desc { color: #98a2b3; }
-QLabel#status { color: #6ee7b7; }
-QLabel#providertag {
-  background: #1b1f28; border: 1px solid #2b3140; border-radius: 8px;
-  padding: 8px 10px; }
-QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-  background: #1d212b; border: 1px solid #313849; border-radius: 8px;
-  padding: 7px 9px; selection-background-color: #3d6fa5; }
-QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {
-  border-color: #5b8def; }
-QComboBox { padding-right: 28px; }
-QComboBox::drop-down {
-  subcontrol-origin: padding; subcontrol-position: center right;
-  width: 26px; border: none; border-left: 1px solid #313849; }
-QComboBox::down-arrow {
-  width: 0; height: 0;
-  border-left: 5px solid transparent;
-  border-right: 5px solid transparent;
-  border-top: 6px solid #a8b3c7;
-  margin-right: 8px; }
-QComboBox::down-arrow:on { border-top-color: #5b8def; }
-QComboBox QAbstractItemView {
-  background: #1d212b; border: 1px solid #313849;
-  selection-background-color: #2f3d52; }
-QPushButton {
-  background: #262c38; border: 1px solid #333b4d; border-radius: 8px;
-  padding: 8px 15px; }
-QPushButton:hover { background: #2f3745; border-color: #40506b; }
-QPushButton:pressed { background: #232935; }
-QPushButton:disabled { color: #5b6472; background: #1d212b; }
-QPushButton#primary {
-  background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-              stop:0 #2f7d5a, stop:1 #256648);
-  border: 1px solid #38966c; font-weight: 600; }
-QPushButton#primary:hover {
-  background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-              stop:0 #379067, stop:1 #2b7452); }
-QPushButton#primary:disabled {
-  background: #223328; border-color: #2c4234; color: #5f7a6a; }
-QPushButton#navbtn {
-  background: #262c38; border: 1px solid #333b4d; border-radius: 8px;
-  padding: 9px 14px; font-size: 15px; color: #c3cad6; }
-QPushButton#navbtn:hover {
-  background: #2f3745; border-color: #40506b; color: #e6e9ef; }
-QPushButton#navbtn:checked {
-  background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-              stop:0 #2b3a52, stop:1 #1d2534);
-  border: 1px solid #5b8def; color: #ffffff; font-weight: 600; }
-QPushButton#sidebtn {
-  text-align: left; background: #1b1f28; border: 1px solid #2b3140;
-  border-radius: 9px; padding: 10px 14px; color: #c3cad6; }
-QPushButton#sidebtn:hover { background: #232937; color: #ffffff; }
-QPushButton[secondary="true"] {
-  background: #1b1f28; border: 1px solid #2b3140; color: #c3cad6; }
-QPushButton[secondary="true"]:hover { background: #232937; color: #ffffff; }
-QProgressBar {
-  background: #1d212b; border: 1px solid #313849; border-radius: 8px;
-  text-align: center; height: 22px; color: #e6e9ef; }
-QProgressBar::chunk {
-  background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-              stop:0 #2f7d5a, stop:1 #3fa476);
-  border-radius: 7px; }
-QTableWidget, QListWidget {
-  background: #1d212b; border: 1px solid #313849; border-radius: 8px;
-  gridline-color: #2b3140; alternate-background-color: #1a1e27; }
-QTableWidget::item:selected, QListWidget::item:selected { background: #2f3d52; }
-QHeaderView::section {
-  background: #232937; border: none; border-bottom: 1px solid #313849;
-  padding: 7px; font-weight: 600; }
-QSplitter::handle { background: #2b3140; height: 4px; }
-QMessageBox { background: #1d212b; }
-QScrollArea { border: 1px solid #313849; border-radius: 8px; }
-QScrollBar:vertical {
-  background: #171a21; width: 11px; border-radius: 5px; }
-QScrollBar::handle:vertical {
-  background: #333b4d; border-radius: 5px; min-height: 28px; }
-QScrollBar::handle:vertical:hover { background: #40506b; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-QScrollBar:horizontal {
-  background: #171a21; height: 11px; border-radius: 5px; }
-QScrollBar::handle:horizontal {
-  background: #333b4d; border-radius: 5px; min-width: 28px; }
-QToolTip { background: #232937; color: #e6e9ef;
-  border: 1px solid #40506b; padding: 5px; }
-QTabWidget::pane {
-  border: none; border-top: 1px solid #232937; background: #14161c; }
-QTabBar { qproperty-drawBase: 0; background: #10131a; }
-QTabBar::tab {
-  background: #171a21; color: #98a2b3; border: 1px solid #232937;
-  border-bottom: none; border-top-left-radius: 9px;
-  border-top-right-radius: 9px; padding: 10px 22px; margin-right: 3px;
-  font-size: 15px; }
-QTabBar::tab:hover { background: #1e222c; color: #e6e9ef; }
-QTabBar::tab:selected {
-  background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-              stop:0 #2b3a52, stop:1 #1d2534);
-  color: #ffffff; font-weight: 600; border-color: #40506b; }
-"""
+QSS = stylesheet(resource_dir() / "assets")
 
 
 # ============================================================================
@@ -7450,44 +6691,7 @@ QTabBar::tab:selected {
 #  lần gọi API riêng, kết quả việc trước là đầu vào việc sau.
 # ============================================================================
 
-SOLUTION_RULES = r"""Bạn là giáo viên Toán THCS/THPT. Nhiệm vụ: viết LỜI GIẢI CHI TIẾT cho từng bài trong đoạn LaTeX được cung cấp, rồi trả lại CHÍNH đoạn LaTeX đó với lời giải đã được điền vào.
-
-=== NGUYÊN TẮC BẢO TOÀN (QUAN TRỌNG NHẤT — VI PHẠM LÀ HỎNG) ===
-Bạn CHỈ ĐƯỢC THÊM lời giải. TUYỆT ĐỐI KHÔNG được xóa, rút gọn, tóm tắt hay lược bỏ BẤT KỲ phần nào đã có sẵn trong tài liệu:
-- Giữ nguyên 100% mọi đề bài, mọi câu, mọi ý, mọi phương án A/B/C/D.
-- Giữ nguyên 100% MỌI khối hình \begin{tikzpicture}...\end{tikzpicture} — copy y nguyên từng ký tự, không vẽ lại, không sửa, không bỏ.
-- Giữ nguyên mọi môi trường (ex, bt, vd, dạng...), mọi lệnh LaTeX, mọi bảng, mọi công thức.
-- Số bài ra PHẢI bằng số bài vào. Số hình TikZ ra PHẢI bằng số hình vào. Không được thiếu dù chỉ một hình.
-Nếu tài liệu dài, vẫn phải trả về ĐẦY ĐỦ từ đầu đến cuối, không được cắt ngang hay ghi "...(giữ nguyên)...".
-
-=== QUY TẮC VIẾT LỜI GIẢI ===
-1. Với MỖI bài, viết lời giải chi tiết theo từng bước và đặt vào trong \loigiai{ ... }:
-   - Nếu bài đã có \loigiai{...} nhưng rỗng hoặc sơ sài, bổ sung cho đầy đủ.
-   - Nếu bài CHƯA có \loigiai, thêm \loigiai{...} vào ngay sau phần đề (trước \end của môi trường đó).
-2. Lời giải rõ ràng, lập luận từng bước, công thức đúng chuẩn ($...$ hoặc \[...\]), trình bày như bài mẫu cho học sinh.
-3. XUỐNG DÒNG TRONG LỜI GIẢI: mỗi bước/ý của lời giải kết thúc bằng \\ để xuống dòng cho thoáng. Ví dụ:
-   \loigiai{
-   Ta có $x+2=5$\\
-   Suy ra $x=3$\\
-   Vậy nghiệm là $x=3$.
-   }
-   Không lạm dụng \\ liên tiếp nhiều lần; chỉ dùng ở chỗ cần xuống dòng hợp lý giữa các bước.
-4. LIỆT KÊ CÁC Ý TRONG LỜI GIẢI: khi lời giải có nhiều ý/nhiều phần cần liệt kê, DÙNG môi trường enumerate. TUYỆT ĐỐI KHÔNG tự gõ "a)", "b)", "c)" hay "1)", "2)", "3)". Ví dụ đúng:
-   \loigiai{
-   \begin{enumerate}
-   \item Xét phương trình... $x=1$.\\
-   \item Thay vào ta được...
-   \end{enumerate}
-   }
-5. Nếu bài là BÀI TOÁN HÌNH HỌC và cần vẽ hình minh họa trong lời giải, đặt hình vào TRONG \loigiai và bọc bằng \begin{center}...\end{center}. Ví dụ:
-   \loigiai{
-   \begin{center}
-   \begin{tikzpicture} ... \end{tikzpicture}
-   \end{center}
-   Lời giải chi tiết...
-   }
-6. Với câu trắc nghiệm: giải thích vì sao chọn đáp án đúng, có thể loại trừ đáp án sai khi cần.
-7. KHÔNG bọc kết quả trong ``` hay ```latex. KHÔNG thêm lời dẫn, không giải thích ngoài lề. Chỉ trả về đoạn LaTeX hoàn chỉnh đã có lời giải."""
+SOLUTION_RULES = SOLUTION_POLICY + "\n" + read_rule("normalization.md") + "\n" + read_rule("solutions.md")
 
 TIKZ_ONLY_HEAD = (
     "Bạn là chuyên gia vẽ hình TikZ cho tài liệu Toán THCS/THPT. "
@@ -7553,7 +6757,7 @@ class LatexBeautifyWorker(ManagedThread):
 
     def _sys_prompt(self, which):
         if which == "chuan_hoa":
-            base = LATEX_RULES + "\n" + custom_rules_text(self.cfg, "latex")
+            base = LATEX_RULES + "\n" + GEOMETRY_TIKZ_RULES + "\n" + CHART_TIKZ_RULES + "\n" + custom_rules_text(self.cfg, "latex")
             # bộ mẫu áp cho cả CHUẨN HÓA: nếu đề có lời giải sẵn thì chuẩn theo mẫu
             return base + ("\n" + self.mau_block if self.mau_block else "") \
                 + self._extra_block()
@@ -7685,155 +6889,7 @@ class LatexBeautifyPage(QWidget):
         self._build()
 
     def _build(self):
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-
-        title = QLabel("Làm đẹp code LaTeX")
-        title.setStyleSheet("font-size:22px; font-weight:bold;")
-        lay.addWidget(title)
-        desc = QLabel(
-            "Dán code LaTeX chưa chuẩn hóa (hoặc mở file .tex), chọn một hay "
-            "nhiều việc rồi bấm Bắt đầu. Các việc chạy lần lượt Chuẩn hóa → "
-            "Vẽ hình → Lời giải, mỗi việc một lần gọi API, kết quả việc trước "
-            "là đầu vào việc sau.")
-        desc.setWordWrap(True)
-        desc.setObjectName("desc")
-        lay.addWidget(desc)
-
-        # nguồn: nút mở file .tex
-        src_row = QHBoxLayout()
-        self.ed_src = QLineEdit()
-        self.ed_src.setReadOnly(True)
-        self.ed_src.setPlaceholderText(
-            "Có thể mở file .tex hoặc dán code vào ô bên dưới...")
-        b_browse = QPushButton("📂 Mở file .tex")
-        b_browse.clicked.connect(self.pick_file)
-        src_row.addWidget(self.ed_src, 1)
-        src_row.addWidget(b_browse)
-        lay.addLayout(src_row)
-
-        splitter = QSplitter(Qt.Vertical)
-
-        # ô nhập code
-        in_box = QWidget(); iv = QVBoxLayout(in_box)
-        iv.setContentsMargins(0, 0, 0, 0)
-        iv.addWidget(QLabel("Code LaTeX chưa chuẩn hóa (dán vào đây, không giới hạn):"))
-        self.ed_input = QPlainTextEdit()
-        self.ed_input.setPlaceholderText(
-            "Dán code LaTeX cần xử lý vào đây, hoặc bấm 'Mở file .tex'...")
-        try:
-            self.hl_in = TikzHighlighter(self.ed_input.document())
-        except Exception:
-            self.hl_in = None
-        iv.addWidget(self.ed_input)
-        splitter.addWidget(in_box)
-
-        # ô quy tắc bổ sung riêng cho trang này (áp cho cả 3 nút, tự lưu)
-        rule_box = QWidget(); rv = QVBoxLayout(rule_box)
-        rv.setContentsMargins(0, 6, 0, 0)
-        self.chk_rule = QCheckBox(
-            "📝 Quy tắc bổ sung riêng cho trang này (gõ thẳng, tự lưu — áp cho "
-            "cả 3 nút)")
-        self.chk_rule.setChecked(False)
-        rv.addWidget(self.chk_rule)
-        self.ed_rules = QPlainTextEdit()
-        self.ed_rules.setMaximumHeight(90)
-        self.ed_rules.setPlaceholderText(
-            "Ví dụ: luôn dùng \\dfrac thay \\frac; lời giải ngắn gọn; "
-            "giữ nguyên tên biến trong đề...")
-        cfg0 = load_cfg()
-        self.ed_rules.setPlainText(cfg0.get("beautify_latex_rules", ""))
-        self.ed_rules.setVisible(bool(cfg0.get("beautify_latex_rules", "")))
-        self.chk_rule.setChecked(self.ed_rules.isVisible())
-        self.chk_rule.toggled.connect(self.ed_rules.setVisible)
-        self.ed_rules.textChanged.connect(self._save_rules)
-        rv.addWidget(self.ed_rules)
-        lay.addWidget(rule_box)
-
-        # 3 checkbox việc cần làm
-        opt_box = QWidget(); ov0 = QVBoxLayout(opt_box)
-        ov0.setContentsMargins(0, 6, 0, 0)
-        row_opt = QHBoxLayout()
-        lb = QLabel("Chọn việc:")
-        lb.setStyleSheet("font-weight:bold;")
-        row_opt.addWidget(lb)
-        self.cb_chuanhoa = QCheckBox("① Chuẩn hóa LaTeX")
-        self.cb_chuanhoa.setChecked(True)
-        self.cb_tikz = QCheckBox("② Vẽ hình bằng TikZ")
-        self.cb_loigiai = QCheckBox("③ Lời giải chi tiết")
-        for cb in (self.cb_chuanhoa, self.cb_tikz, self.cb_loigiai):
-            row_opt.addWidget(cb)
-        row_opt.addStretch(1)
-        ov0.addLayout(row_opt)
-        hint = QLabel("Tick nhiều việc sẽ chạy lần lượt theo thứ tự ① → ② → ③.")
-        hint.setObjectName("desc")
-        ov0.addWidget(hint)
-
-        hint2 = QLabel("Bộ mẫu trình bày (tab Code mẫu) được TỰ ĐỘNG dò và áp cho "
-                       "cả Chuẩn hóa và Lời giải — AI tự chọn mẫu phù hợp với "
-                       "từng bài.")
-        hint2.setObjectName("desc")
-        hint2.setWordWrap(True)
-        ov0.addWidget(hint2)
-        lay.addWidget(opt_box)
-
-        # nút chạy / dừng
-        run_row = QHBoxLayout()
-        self.b_start = QPushButton("▶ Bắt đầu")
-        self.b_start.setObjectName("primary")
-        self.b_start.clicked.connect(self.start)
-        self.b_stop = QPushButton("⏹ Dừng")
-        self.b_stop.setEnabled(False)
-        self.b_stop.clicked.connect(self.stop)
-        run_row.addWidget(self.b_start)
-        run_row.addWidget(self.b_stop)
-        run_row.addStretch(1)
-        lay.addLayout(run_row)
-
-        self.bar = QProgressBar()
-        self.bar.setTextVisible(True)
-        self.bar.setFormat("Chưa chạy")
-        lay.addWidget(self.bar)
-        self.lb_status = QLabel("")
-        self.lb_status.setObjectName("status")
-        self.lb_status.setWordWrap(True)
-        lay.addWidget(self.lb_status)
-
-        # khung báo cáo kiểm tra hình TikZ (ẩn cho tới khi có kết quả kiểm tra)
-        self.ed_report = QPlainTextEdit()
-        self.ed_report.setReadOnly(True)
-        self.ed_report.setMaximumHeight(120)
-        self.ed_report.setPlaceholderText(
-            "Cảnh báo (nếu có) sẽ hiện ở đây...")
-        self.ed_report.setVisible(False)
-        lay.addWidget(self.ed_report)
-        out_box = QWidget(); ov = QVBoxLayout(out_box)
-        ov.setContentsMargins(0, 0, 0, 0)
-        head = QHBoxLayout()
-        head.addWidget(QLabel("Kết quả (file .tex sau xử lý):"))
-        head.addStretch(1)
-        self.b_copy = QPushButton("📋 Sao chép")
-        self.b_copy.clicked.connect(self.copy_result)
-        self.b_save = QPushButton("💾 Tải xuống .tex")
-        self.b_save.clicked.connect(self.save_result)
-        head.addWidget(self.b_copy)
-        head.addWidget(self.b_save)
-        b_compare = QPushButton("So sánh thay đổi")
-        b_compare.clicked.connect(self.show_comparison)
-        head.addWidget(b_compare)
-        ov.addLayout(head)
-        self.ed_output = QPlainTextEdit()
-        self.ed_output.setReadOnly(True)
-        self.ed_output.setPlaceholderText("Kết quả sẽ hiện ở đây...")
-        try:
-            self.hl_out = TikzHighlighter(self.ed_output.document())
-        except Exception:
-            self.hl_out = None
-        ov.addWidget(self.ed_output)
-        splitter.addWidget(out_box)
-        splitter.setSizes([260, 320])
-        lay.addWidget(splitter, 1)
+        ui_layout.latex_page(self, ui_api())
 
     def show_comparison(self):
         import difflib
@@ -8009,85 +7065,194 @@ class LatexBeautifyPage(QWidget):
             QMessageBox.warning(self, "Lỗi lưu file", str(e))
 
 
+def media_progress_key(items, cfg, output):
+    identities = []
+    for item in items:
+        if item.get("kind") == "pdf":
+            identities.append({"pdf": file_task_key(item["path"], "media-" + output, cfg)})
+        else:
+            identities.append({"image": item["b64"], "mime": item.get("mime", "image/png")})
+    return fingerprint("media-" + output, cfg, json.dumps(identities, sort_keys=True))
+
+
+class MediaWorker(BaseWorker):
+    """Process a mixed queue of images and PDF pages in the displayed order."""
+    def __init__(self, cfg, items, output, key, resume=True):
+        super().__init__(cfg)
+        self.items = json.loads(json.dumps(items))
+        self.output, self.key, self.resume = output, key, resume
+
+    @staticmethod
+    def merge(results):
+        return "\n".join(remove_blank_lines(strip_code_fences(results[k]))
+                          for k in sorted(results, key=int))
+
+    def run(self):
+        readers, jobs, results = [], [], {}
+        total = 0
+        try:
+            task = "img2latex" if self.output == "tex" else "img2word"
+            prompt = build_system_prompt(self.cfg, task)
+            self.progress.emit(0, 0, "Đang đọc tài liệu nguồn...")
+            for item in self.items:
+                if self._stop:
+                    raise StopRequested()
+                if item.get("kind") == "pdf":
+                    pages = split_pdf_pages(item["path"])
+                    readers.append(pages)
+                    if not len(pages):
+                        raise ApiError("PDF không có trang: " + item.get("name", ""))
+                    for i in range(len(pages)):
+                        jobs.append(("pdf", pages, i, item.get("name", "PDF")))
+                else:
+                    jobs.append(("image", item, 0, item.get("name", "Ảnh")))
+            total = len(jobs)
+            if not total:
+                raise ApiError("Chưa có tài liệu nguồn.")
+            saved = load_progress(self.key) if self.resume else None
+            if saved and saved.get("total") == total:
+                results = saved["results"]
+            if results:
+                self.partial.emit(self.merge(results))
+            for index, (kind, source, page, name) in enumerate(jobs):
+                if self._stop:
+                    raise StopRequested()
+                if str(index) in results:
+                    continue
+                self.progress.emit(len(results), total, f"{index + 1}/{total} · {name}")
+                if kind == "pdf":
+                    part = {"kind": "pdf", "b64": base64.b64encode(source[page]).decode()}
+                else:
+                    part = {"kind": "image", "b64": source["b64"], "mime": source.get("mime", "image/png")}
+                tail = strip_code_fences(results.get(str(index - 1), ""))[-600:]
+                instruction = page_instruction(index + 1, total, tail) if kind == "pdf" else image_instruction(index + 1, total, tail)
+                text = ai_generate(self.cfg, prompt, [part, {"kind": "text", "text": instruction}],
+                                   stop_check=self._stopped,
+                                   status_cb=lambda message: self.progress.emit(len(results), total, message))
+                if not isinstance(text, str) or not text.strip():
+                    raise ApiError("AI trả kết quả rỗng; chưa ghi vào tiến độ.")
+                results[str(index)] = text
+                save_progress(self.key, {"total": total, "results": results})
+                self.partial.emit(self.merge(results))
+                self.progress.emit(len(results), total, f"Đã xử lý {len(results)}/{total} phần")
+                if index < total - 1:
+                    _sleep_interruptible(float(self.cfg.get("wait_between_pages", 6)), self._stopped)
+            clear_progress(self.key)
+            self.finished_ok.emit(self.merge(results))
+        except StopRequested:
+            if total:
+                save_progress(self.key, {"total": total, "results": results})
+            self.stopped.emit(self.merge(results))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            for reader in readers:
+                reader.close()
+
+
+class MediaConvertPage(ConvertPage):
+    def __init__(self, main, output):
+        self.output_format = output
+        super().__init__(main, "image")
+
+    def _build(self):
+        self.task = "img2latex" if self.output_format == "tex" else "img2word"
+        self.meta = {"title": "Ảnh, PDF → " + ("LaTeX" if self.output_format == "tex" else "Word"),
+                     "input": "media", "output": self.output_format}
+        self.img_items = []
+        ui_layout.media_page(self)
+
+    def _refresh_img_count(self):
+        count = len(self.img_items)
+        self.lb_imgcount.setText(f"{count} tệp")
+        self.source_stack.setCurrentIndex(1 if count else 0)
+
+    def pick_file(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Thêm ảnh hoặc PDF", "",
+            "Ảnh và PDF (*.pdf *.png *.jpg *.jpeg *.webp *.gif *.bmp)")
+        self.add_paths(paths)
+
+    def add_paths(self, paths):
+        if self.worker is not None and self.worker.isRunning():
+            return
+        rejected = []
+        for path in paths:
+            if len(self.img_items) >= self.MAX_IMAGES:
+                rejected.append("Danh sách đã đủ 50 tệp.")
+                break
+            try:
+                if not os.path.isfile(path):
+                    raise ValueError("Không phải tệp.")
+                name = os.path.basename(path)
+                if path.lower().endswith(".pdf"):
+                    self.img_items.append({"kind": "pdf", "path": os.path.abspath(path), "name": name})
+                    self.list_images.addItem(QListWidgetItem(QIcon(raster_svg(svg("pdf", "#3158B9"), 40)), f"{len(self.img_items)}. {name}"))
+                else:
+                    with open(path, "rb") as source:
+                        if not self._add_one_image(source.read(), name, silent=True):
+                            raise ValueError("Ảnh không đọc được.")
+            except (OSError, ValueError) as exc:
+                rejected.append(os.path.basename(path) + ": " + str(exc))
+        self._refresh_img_count()
+        if rejected:
+            QMessageBox.warning(self, "Một số tệp chưa được thêm", "\n".join(rejected[:6]))
+
+    def start(self):
+        if self.worker is not None and self.worker.isRunning():
+            return
+        if not self.img_items:
+            QMessageBox.information(self, "Chưa có tài liệu", "Thêm ảnh hoặc PDF trước khi chuyển đổi.")
+            return
+        self.main.cfg = load_cfg()
+        cfg = self.main.cfg
+        if not provider_keys(cfg):
+            QMessageBox.warning(self, "Chưa kết nối AI", "Nhập key trong Cài đặt & API.")
+            return
+        try:
+            key = media_progress_key(self.img_items, cfg, self.output_format)
+            resume = self._ask_resume(key)
+            if resume is None:
+                return
+            self.worker = MediaWorker(cfg, self.img_items, self.output_format, key, resume)
+        except Exception as exc:
+            QMessageBox.warning(self, "Không đọc được tài liệu", str(exc))
+            return
+        self.ed_out.clear()
+        self.result_full = ""
+        for button in (self.add_button, self.paste_button, self.remove_button, self.clear_button):
+            button.setEnabled(False)
+        self.list_images.setEnabled(False)
+        self._launch_convert_worker()
+
+    def _finish_ui(self):
+        super()._finish_ui()
+        self.list_images.setEnabled(True)
+        for button in (self.add_button, self.paste_button, self.remove_button, self.clear_button):
+            button.setEnabled(True)
+
+
 class MathConvertPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cfg = load_cfg()
         self._busy = False
-
-        root = QHBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
-
-        # ------- Sidebar trái (đồng bộ phong cách với tab TikZ Manager) -------
-        side = QVBoxLayout()
-        side.setSpacing(8)
-        title = QLabel("📄 MathConvert Pro")
-        title.setStyleSheet("font-size:22px; font-weight:bold;")
-        side.addWidget(title)
-        sub = QLabel("Chuyển đổi & chuẩn hóa tài liệu Toán")
-        sub.setStyleSheet("color:#9aa;")
-        side.addWidget(sub)
-        side.addSpacing(4)
-
-        self.stack = QStackedWidget()
         self.nav_buttons = []
-        icons = {"pdf2latex": "📐", "word2latex": "📘",
-                 "pdf2word": "📄", "beautyword": "✨", "image": "🖼",
-                 "beautylatex": "✨"}
-        for i, task in enumerate(["image", "pdf2latex", "word2latex",
-                                  "pdf2word", "beautyword", "beautylatex"]):
-            if task == "beautylatex":
-                page = LatexBeautifyPage(self)
-            else:
-                page = ConvertPage(self, task)
-            self.stack.addWidget(page)
-            b = QPushButton(f"{icons[task]}  {TASKS[task]['title']}")
-            b.setObjectName("navbtn")
-            b.setCheckable(True)
-            b.setToolTip(f"{TASKS[task]['title']}  (Ctrl+{i + 1})")
-            b.clicked.connect(lambda _c, idx=i: self.switch_page(idx))
-            side.addWidget(b)
-            self.nav_buttons.append(b)
-        side.addStretch(1)
-
-        self.lb_provider = QLabel("")
-        self.lb_provider.setObjectName("providertag")
-        self.lb_provider.setWordWrap(True)
-        side.addWidget(self.lb_provider)
+        self.lb_provider = QLabel()
+        self.lb_provider.setObjectName("desc")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(MediaConvertPage(self, "tex"))
+        self.stack.addWidget(MediaConvertPage(self, "docx"))
+        self.stack.addWidget(ConvertPage(self, "word2latex"))
+        self.stack.addWidget(ConvertPage(self, "beautyword"))
+        self.stack.addWidget(LatexBeautifyPage(self))
+        root.addWidget(self.stack)
         self._refresh_provider_tag()
-
-        b_rules = QPushButton("🧩  Quy tắc bổ sung")
-        b_rules.setProperty("secondary", True)
-        b_rules.clicked.connect(self.open_rules)
-        b_settings = QPushButton("⚙  Cài đặt & API")
-        b_settings.setProperty("secondary", True)
-        b_settings.clicked.connect(self.open_settings)
-        side.addWidget(b_rules)
-        side.addWidget(b_settings)
-
-        sidew = QWidget()
-        sidew.setLayout(side)
-        sidew.setFixedWidth(280)
-        root.addWidget(sidew)
-        root.addWidget(self.stack, 1)
-        self.switch_page(0)
-
-        for i in range(len(self.nav_buttons)):
-            sc = QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self,
-                           activated=lambda idx=i: self.switch_page(idx))
-            sc.setContext(Qt.WidgetWithChildrenShortcut)
 
     def _refresh_provider_tag(self):
         pid, pcfg = active_provider(self.cfg)
-        n = len(pcfg["api_keys"])
-        tag = f"🟢 {n} key" if n else "🔴 chưa có key"
-        self.lb_provider.setText(
-            f"<span style='color:#8b93a1;font-size:12px'>API đang dùng "
-            "(chung cả 2 tab):</span><br>"
-            f"<b>{PROVIDERS[pid]['name']}</b> {tag}<br>"
-            f"<span style='color:#8b93a1;font-size:12px'>{pcfg.get('model','')}"
-            "</span>")
+        self.lb_provider.setText(PROVIDERS[pid]["name"] + (" · Đã nhập key" if pcfg["api_keys"] else " · Chưa nhập key"))
 
     def switch_page(self, idx):
         self.stack.setCurrentIndex(idx)
@@ -8156,6 +7321,7 @@ class MauListDialog(QDialog):
         for b in (b_edit, b_del, b_exp, b_imp):
             row.addWidget(b)
         v.addLayout(row)
+        polish(self)
 
     def reload(self):
         items = self.panel._sorted_items()
@@ -8222,8 +7388,7 @@ class MauTrinhBayPanel(QWidget):
 
     # -------------------------------------------------------------- tiện ích
     def _bl(self):
-        fl = getattr(self.main, "panel_fl", None)
-        return getattr(fl, "boloc", None) if fl is not None else None
+        return getattr(self.main, "boloc", None)
 
     def _build(self):
         root = QHBoxLayout(self)
@@ -8481,698 +7646,6 @@ class MauTrinhBayPanel(QWidget):
 
 
 
-class FilterPanel(QWidget):
-    """Tab Lọc câu hỏi — 3 chế độ lọc độc lập nằm ở 3 tab nhỏ."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.cfg = load_cfg()
-        self.files = []
-        self.questions = []
-        self.result = []
-        self.worker = None
-        self.boloc = BoLoc()
-
-        root = QHBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
-
-        # ---------------- thanh bên trái ----------------
-        side = QVBoxLayout()
-        side.setSpacing(8)
-        title = QLabel("🔎 Lọc câu hỏi")
-        title.setStyleSheet("font-size:22px; font-weight:bold;")
-        side.addWidget(title)
-        sub = QLabel("Gom câu từ file .tex → lọc → xuất 1 file .tex")
-        sub.setStyleSheet("color:#9aa;")
-        sub.setWordWrap(True)
-        side.addWidget(sub)
-        side.addSpacing(4)
-
-        b_add = QPushButton("📄  Thêm file .tex...")
-        b_add.setToolTip("Chọn một hoặc nhiều file .tex.")
-        b_add.clicked.connect(self.add_files)
-        side.addWidget(b_add)
-
-        b_folder = QPushButton("📁  Thêm cả thư mục...")
-        b_folder.setToolTip("Chọn một thư mục — app tự tìm mọi file .tex bên "
-                            "trong (có hỏi kèm thư mục con).")
-        b_folder.clicked.connect(self.add_folder)
-        side.addWidget(b_folder)
-
-        self.list_files = QListWidget()
-        self.list_files.setMaximumHeight(150)
-        self.list_files.setToolTip("Chọn file rồi nhấn Delete để bỏ file đó.")
-        sc_del = QShortcut(QKeySequence.Delete, self.list_files)
-        sc_del.setContext(Qt.WidgetShortcut)
-        sc_del.activated.connect(self.remove_selected_files)
-        side.addWidget(self.list_files)
-
-        b_clear = QPushButton("🗑  Xóa hết file")
-        b_clear.setProperty("secondary", True)
-        b_clear.clicked.connect(self.clear_files)
-        side.addWidget(b_clear)
-
-        self.lb_stats = QLabel("Chưa nạp câu nào.")
-        self.lb_stats.setObjectName("providertag")
-        self.lb_stats.setWordWrap(True)
-        side.addWidget(self.lb_stats)
-
-        side.addStretch(1)
-        b_set = QPushButton("⚙  Cài đặt & API")
-        b_set.setProperty("secondary", True)
-        b_set.clicked.connect(self.open_settings)
-        side.addWidget(b_set)
-
-        sidew = QWidget()
-        sidew.setLayout(side)
-        sidew.setFixedWidth(280)
-        root.addWidget(sidew)
-
-        # ---------------- khu vực chính ----------------
-        main = QVBoxLayout()
-        main.setSpacing(8)
-
-        head = QLabel("Lọc câu hỏi")
-        head.setStyleSheet("font-size:22px; font-weight:bold;")
-        main.addWidget(head)
-        desc = QLabel(
-            "Nạp một hoặc nhiều file .tex rồi chọn MỘT trong ba cách lọc dưới "
-            "đây (mỗi tab dùng độc lập). Kết quả gom thành một file .tex tổng "
-            "hợp. Câu có lời giải hay chưa đều được lấy như nhau.")
-        desc.setObjectName("desc")
-        desc.setWordWrap(True)
-        main.addWidget(desc)
-
-        # ===== 3 tab nhỏ nằm ngang =====
-        self.sub = QTabWidget()
-        self.sub.setDocumentMode(True)
-        self.sub.addTab(self._build_tab_type(), "  ①  Theo loại câu  ")
-        self.sub.addTab(self._build_tab_offline(),
-                        "  ②  Theo chủ đề & mức độ (offline)  ")
-        self.sub.addTab(self._build_tab_req(), "  ③  Theo yêu cầu (AI)  ")
-        main.addWidget(self.sub)
-
-        # ===== hàng nút chạy =====
-        rowb = QHBoxLayout()
-        self.b_run = QPushButton("🔎  Bắt đầu lọc")
-        self.b_run.setObjectName("primary")
-        self.b_run.clicked.connect(self.start)
-        self.b_stop = QPushButton("■ Dừng")
-        self.b_stop.setEnabled(False)
-        self.b_stop.clicked.connect(self.stop)
-        rowb.addWidget(self.b_run)
-        rowb.addWidget(self.b_stop)
-        self.lb_mode = QLabel("")
-        self.lb_mode.setStyleSheet("color:#9aa4b2;")
-        rowb.addWidget(self.lb_mode)
-        rowb.addStretch(1)
-        self.lb_status = QLabel("")
-        self.lb_status.setObjectName("status")
-        rowb.addWidget(self.lb_status)
-        main.addLayout(rowb)
-
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 1)
-        self.bar.setValue(0)
-        main.addWidget(self.bar)
-
-        # ===== bảng kết quả =====
-        rowr = QHBoxLayout()
-        self.lb_result = QLabel("<b>Kết quả lọc:</b>")
-        rowr.addWidget(self.lb_result)
-        rowr.addStretch(1)
-        b_copy = QPushButton("📋 Sao chép")
-        b_copy.setProperty("secondary", True)
-        b_copy.clicked.connect(self.copy_result)
-        b_exp = QPushButton("💾 Xuất file .tex")
-        b_exp.setObjectName("primary")
-        b_exp.clicked.connect(self.export_result)
-        rowr.addWidget(b_copy)
-        rowr.addWidget(b_exp)
-        main.addLayout(rowr)
-
-        self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(
-            ["#", "Loại câu", "Mức độ", "Nguồn mức độ", "Điểm",
-             "Mã", "File nguồn", "Nội dung"])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setAlternatingRowColors(True)
-        hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(7, QHeaderView.Stretch)
-        for cidx in range(7):
-            hh.setSectionResizeMode(cidx, QHeaderView.ResizeToContents)
-        main.addWidget(self.table, 1)
-
-        root.addLayout(main, 1)
-        self.sub.currentChanged.connect(self._on_sub_changed)
-        self._on_sub_changed(0)
-        self.reload_boloc()
-
-    # ---------------- dựng 3 tab nhỏ ----------------
-    def _sort_checkbox(self):
-        cb = QCheckBox("Sắp xếp kết quả từ DỄ đến KHÓ (cơ bản → nâng cao)")
-        cb.setChecked(True)
-        cb.setToolTip("AI chấm mức nhận biết / thông hiểu / vận dụng / "
-                      "vận dụng cao rồi xếp thứ tự.")
-        return cb
-
-    # ---------------- tab ② lọc offline (không cần AI) ----------------
-    def _build_tab_offline(self):
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(14, 10, 14, 10)
-        v.setSpacing(7)
-
-        self.lb_bl = QLabel("")
-        self.lb_bl.setWordWrap(True)
-        v.addWidget(self.lb_bl)
-
-        # --- lớp ---
-        row1 = QHBoxLayout()
-        lb = QLabel("Lớp:")
-        lb.setStyleSheet("font-weight:bold;")
-        row1.addWidget(lb)
-        self.chk_lop = {}
-        for L in (6, 7, 8, 9, 10, 11, 12):
-            cb = QCheckBox(str(L))
-            self.chk_lop[L] = cb
-            row1.addWidget(cb)
-        row1.addStretch(1)
-        v.addLayout(row1)
-
-        # --- mức độ ---
-        row2 = QHBoxLayout()
-        lb2 = QLabel("Mức độ:")
-        lb2.setStyleSheet("font-weight:bold;")
-        row2.addWidget(lb2)
-        self.chk_muc = {}
-        for b, name in MUCDO_TEN.items():
-            cb = QCheckBox(name)
-            self.chk_muc[b] = cb
-            row2.addWidget(cb)
-        row2.addStretch(1)
-        v.addLayout(row2)
-
-        row3 = QHBoxLayout()
-        self.cb_chi_ma = QCheckBox("Chỉ lấy câu CÓ MÃ %[...] (mức độ chính xác)")
-        self.cb_chi_ma.setToolTip(
-            "Mã do người soạn đề gán nên chính xác tuyệt đối.\n"
-            "Trong kho mẫu, khoảng 64% câu có mã.")
-        row3.addWidget(self.cb_chi_ma)
-        self.cb_uocluong = QCheckBox("Cho phép ƯỚC LƯỢNG mức độ (kém tin cậy)")
-        self.cb_uocluong.setToolTip(
-            "Suy mức độ từ độ dài lời giải khi câu không có mã.\n"
-            "ĐÃ ĐO: chỉ đúng khoảng 42%, thấp hơn cả đoán bừa 'Thông hiểu'.\n"
-            "Chỉ nên bật khi cần lọc thô, đừng tin tuyệt đối.")
-        row3.addWidget(self.cb_uocluong)
-        row3.addStretch(1)
-        v.addLayout(row3)
-
-        # --- chương / bài ---
-        lb3 = QLabel("Chương / bài có trong các file đã nạp "
-                     "(bỏ trống = lấy tất cả):")
-        lb3.setStyleSheet("font-weight:bold;")
-        v.addWidget(lb3)
-        self.list_ctx = QListWidget()
-        self.list_ctx.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.list_ctx.setMaximumHeight(120)
-        self.list_ctx.setToolTip("Giữ Ctrl hoặc Shift để chọn nhiều mục.")
-        v.addWidget(self.list_ctx)
-
-        # --- từ khóa ---
-        row4 = QHBoxLayout()
-        lb4 = QLabel("Từ khóa thêm:")
-        lb4.setStyleSheet("font-weight:bold;")
-        row4.addWidget(lb4)
-        self.ed_kw = QLineEdit()
-        self.ed_kw.setPlaceholderText(
-            "vd: tiếp tuyến, tứ giác nội tiếp   (cách nhau bằng dấu phẩy)")
-        row4.addWidget(self.ed_kw, 1)
-        v.addLayout(row4)
-
-        row5 = QHBoxLayout()
-        self.cb_thucte = QCheckBox("Chỉ lấy BÀI TOÁN THỰC TẾ")
-        self.cb_thucte.setToolTip(
-            "Dùng sheet TuKhoaThucTe trong boloccauhoi.xlsx:\n"
-            "cây cầu, cột cờ, lãi suất, năng suất, xuôi dòng...")
-        row5.addWidget(self.cb_thucte)
-        self.cb_hinh = QCheckBox("Chỉ lấy câu CÓ HÌNH TikZ")
-        row5.addWidget(self.cb_hinh)
-        row5.addStretch(1)
-        v.addLayout(row5)
-
-        self.cb_sort_off = QCheckBox(
-            "Sắp xếp từ DỄ đến KHÓ (câu chưa rõ mức độ xếp cuối)")
-        self.cb_sort_off.setChecked(True)
-        v.addWidget(self.cb_sort_off)
-        v.addStretch(1)
-        return w
-
-    def _refresh_boloc_label(self):
-        bl = getattr(self, "boloc", None)
-        if bl is not None and bl.loaded:
-            self.lb_bl.setText(
-                "<span style='color:#7bd88f'>✔ Đã nạp bộ lọc</span> "
-                "<b>%s</b> — %d chủ đề, %d từ khóa thực tế. "
-                "Lọc chạy ngay trên máy, không tốn lượt API."
-                % (os.path.basename(bl.path), len(bl.topics), len(bl.thucte)))
-        else:
-            err = (bl.error if bl is not None else "") or "chưa nạp"
-            self.lb_bl.setText(
-                "<span style='color:#ffb454'>⚠ Chưa dùng được bộ lọc offline</span>"
-                "<br><span style='color:#9aa4b2'>%s</span>"
-                % err.replace("\n", "<br>"))
-
-    def reload_boloc(self):
-        self.boloc = BoLoc()
-        self.boloc.load()
-        self._refresh_boloc_label()
-        win = self.window()
-        pm = getattr(win, "panel_mau", None)
-        if pm is not None:
-            try:
-                pm.refresh_after_boloc()
-            except Exception:
-                pass
-
-    def _rebuild_ctx_list(self):
-        """Dựng danh sách chương/bài có thật trong các file đã nạp."""
-        self.list_ctx.clear()
-        seen = {}
-        lops = set()
-        for q in self.questions:
-            analyze_question(q, getattr(self, "boloc", None))
-            if q.get("lop"):
-                lops.add(q["lop"])
-            c = (q.get("context") or "").strip()
-            if c:
-                seen[c] = seen.get(c, 0) + 1
-        for c, n in sorted(seen.items(), key=lambda x: -x[1]):
-            it = QListWidgetItem("%s   (%d câu)" % (c[:90], n))
-            it.setData(Qt.UserRole, c)
-            self.list_ctx.addItem(it)
-        for L, cb in self.chk_lop.items():
-            cb.setEnabled(L in lops or not lops)
-
-    def _start_offline(self):
-        """Lọc hoàn toàn trên máy — chạy tức thì, không cần worker."""
-        bl = getattr(self, "boloc", None)
-        lops = [L for L, cb in self.chk_lop.items() if cb.isChecked()]
-        mucs = [b for b, cb in self.chk_muc.items() if cb.isChecked()]
-        ctx = [self.list_ctx.item(i).data(Qt.UserRole)
-               for i in range(self.list_ctx.count())
-               if self.list_ctx.item(i).isSelected()]
-        try:
-            res = filter_offline(
-                [dict(q) for q in self.questions], bl,
-                lops=lops or None, mucs=mucs or None,
-                kw_extra=self.ed_kw.text().strip(),
-                need_thucte=self.cb_thucte.isChecked(),
-                chuong_bai=ctx or None,
-                sort_easy_first=self.cb_sort_off.isChecked(),
-                uoc_luong=self.cb_uocluong.isChecked(),
-                chi_cau_co_ma=self.cb_chi_ma.isChecked())
-        except Exception as e:
-            QMessageBox.critical(self, "Lỗi khi lọc", str(e))
-            return
-        if self.cb_hinh.isChecked():
-            res = [q for q in res if has_figure(q)]
-        enrich_questions(res)
-        for q in res:
-            q["level"] = q.get("muc_bac", 0)
-        self.result = res
-        self._fill_table(res)
-        n_ma = sum(1 for q in res if q.get("ma"))
-        self.lb_status.setText(
-            "Xong — %d câu, %d câu có mã chính xác." % (len(res), n_ma))
-        self.bar.setRange(0, 1)
-        self.bar.setValue(1)
-        self.bar.setFormat("Hoàn tất")
-
-    def _build_tab_type(self):
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(14, 12, 14, 12)
-        v.setSpacing(8)
-        lb = QLabel("Chọn loại câu muốn lấy:")
-        lb.setStyleSheet("font-weight:bold;")
-        v.addWidget(lb)
-        row = QHBoxLayout()
-        self.chk_types = {}
-        for code, name in QTYPES:
-            cb = QCheckBox(name)
-            self.chk_types[code] = cb
-            row.addWidget(cb)
-        row.addStretch(1)
-        v.addLayout(row)
-        hint = QLabel("Không tick ô nào = lấy tất cả các loại. "
-                      "Nhận dạng bằng chính cấu trúc LaTeX nên rất nhanh và "
-                      "không cần API key (trừ khi bật sắp xếp độ khó).")
-        hint.setStyleSheet("color:#9aa4b2;")
-        hint.setWordWrap(True)
-        v.addWidget(hint)
-        v.addSpacing(4)
-        self.chk_sort_type = self._sort_checkbox()
-        v.addWidget(self.chk_sort_type)
-        v.addStretch(1)
-        return w
-
-    def _build_tab_req(self):
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(14, 12, 14, 12)
-        v.setSpacing(8)
-        lb = QLabel("Mô tả nội dung muốn lọc (AI đọc hiểu nội dung Toán):")
-        lb.setStyleSheet("font-weight:bold;")
-        v.addWidget(lb)
-        self.ed_req = QPlainTextEdit()
-        self.ed_req.setPlaceholderText(
-            "Ví dụ:\n"
-            "• Lấy các câu về hàm số bậc hai có chứa tham số m\n"
-            "• Các câu chứng minh tứ giác nội tiếp đường tròn\n"
-            "• Bài toán thực tế về lãi suất, phần trăm")
-        self.ed_req.setMinimumHeight(110)
-        v.addWidget(self.ed_req)
-        hint = QLabel("AI hiểu theo NGHĨA nội dung, không chỉ so khớp chữ. "
-                      "Mô tả càng rõ thì lọc càng đúng.")
-        hint.setStyleSheet("color:#9aa4b2;")
-        hint.setWordWrap(True)
-        v.addWidget(hint)
-        self.chk_sort_req = self._sort_checkbox()
-        v.addWidget(self.chk_sort_req)
-        v.addStretch(1)
-        return w
-
-    def _on_sub_changed(self, idx):
-        names = ["① Theo loại câu", "② Theo chủ đề & mức độ (offline)",
-                 "③ Theo yêu cầu (AI)"]
-        self.lb_mode.setText(
-            f"— đang lọc theo: <b>{names[idx]}</b>" if 0 <= idx < 3 else "")
-
-    # ---------------- quản lý file ----------------
-    def _add_one_file(self, path, warn=True):
-        """Nạp một file .tex vào danh sách. Trả về True nếu thêm được."""
-        if any(f["path"] == path for f in self.files):
-            return False
-        try:
-            tex = read_tex_file(path)
-        except Exception as e:
-            if warn:
-                QMessageBox.warning(self, "Không đọc được file",
-                                    f"{os.path.basename(path)}: {e}")
-            return False
-        name = os.path.basename(path)
-        qs = split_tex_questions(tex, name)
-        self.files.append({"path": path, "name": name, "count": len(qs)})
-        self.list_files.addItem(QListWidgetItem(f"{name}  ({len(qs)} câu)"))
-        return True
-
-    def add_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, "Chọn file .tex (có thể chọn nhiều)", "", "LaTeX (*.tex)")
-        if not paths:
-            return
-        added = sum(1 for p in paths if self._add_one_file(p))
-        if added:
-            self._reload_questions()
-
-    def add_folder(self):
-        """Nạp toàn bộ file .tex trong một thư mục."""
-        folder = QFileDialog.getExistingDirectory(
-            self, "Chọn thư mục chứa file .tex")
-        if not folder:
-            return
-        ans = QMessageBox.question(
-            self, "Quét thư mục con?",
-            "Có tìm cả trong các thư mục con không?",
-            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
-        if ans == QMessageBox.Cancel:
-            return
-        deep = (ans == QMessageBox.Yes)
-
-        paths = []
-        if deep:
-            for root_dir, _dirs, names in os.walk(folder):
-                for n in names:
-                    if n.lower().endswith(".tex"):
-                        paths.append(os.path.join(root_dir, n))
-        else:
-            try:
-                for n in sorted(os.listdir(folder)):
-                    if n.lower().endswith(".tex"):
-                        paths.append(os.path.join(folder, n))
-            except Exception as e:
-                QMessageBox.critical(self, "Lỗi đọc thư mục", str(e))
-                return
-        paths.sort()
-
-        if not paths:
-            QMessageBox.information(
-                self, "Không có file .tex",
-                "Thư mục này không có file .tex nào"
-                + (" (kể cả thư mục con)." if deep else "."))
-            return
-
-        prog = QProgressDialog("Đang nạp file .tex...", "Dừng", 0,
-                               len(paths), self)
-        prog.setWindowModality(Qt.WindowModal)
-        prog.setMinimumDuration(0)
-        added = failed = 0
-        for i, p in enumerate(paths):
-            prog.setValue(i)
-            prog.setLabelText(os.path.basename(p))
-            QApplication.processEvents()
-            if prog.wasCanceled():
-                break
-            if self._add_one_file(p, warn=False):
-                added += 1
-            elif not any(f["path"] == p for f in self.files):
-                failed += 1
-        prog.setValue(len(paths))
-
-        if added:
-            self._reload_questions()
-        msg = (f"Đã nạp {added} file .tex từ:\n{folder}\n\n"
-               f"Tổng cộng: {len(self.questions)} câu.")
-        if failed:
-            msg += f"\n({failed} file không đọc được, đã bỏ qua.)"
-        QMessageBox.information(self, "Nạp thư mục xong", msg)
-
-    def remove_selected_files(self):
-        rows = sorted((self.list_files.row(it)
-                       for it in self.list_files.selectedItems()),
-                      reverse=True)
-        for r in rows:
-            self.list_files.takeItem(r)
-            del self.files[r]
-        self._reload_questions()
-
-    def clear_files(self):
-        if not self.files:
-            return
-        self.files = []
-        self.list_files.clear()
-        self._reload_questions()
-
-    def _reload_questions(self):
-        all_q = []
-        for f in self.files:
-            try:
-                tex = read_tex_file(f["path"])
-            except Exception:
-                continue
-            all_q.extend(split_tex_questions(tex, f["name"]))
-        for i, q in enumerate(all_q, 1):
-            q["idx"] = i
-        self.questions = enrich_questions(all_q)
-        self._refresh_stats()
-        try:
-            self._rebuild_ctx_list()
-        except Exception:
-            pass
-
-    def _refresh_stats(self):
-        if not self.questions:
-            self.lb_stats.setText("Chưa nạp câu nào.")
-            return
-        st = questions_stats(self.questions)
-        self.lb_stats.setText(
-            f"<b>Đã nạp {st['total']} câu</b> từ {len(self.files)} file<br>"
-            f"<span style='color:#9aa4b2;font-size:12px'>"
-            f"TN nhiều p.án: {st['mc']} · Đúng/sai: {st['tf']}<br>"
-            f"Trả lời ngắn: {st['short']} · Tự luận: {st['essay']}<br>"
-            f"Có hình vẽ: {st['figure']}</span>")
-
-    def open_settings(self):
-        self.cfg = load_cfg()
-        dlg = SettingsDialog(self.cfg, self)
-        if dlg.exec() == QDialog.Accepted:
-            dlg.apply()
-            self.cfg = load_cfg()
-
-    # ---------------- chạy lọc ----------------
-    def _collect_criteria(self):
-        """Lấy tiêu chí của ĐÚNG tab nhỏ đang mở."""
-        if self.sub.currentIndex() == 0:
-            return {
-                "mode": "type",
-                "qtypes": [c for c, cb in self.chk_types.items()
-                           if cb.isChecked()],
-                "sort": self.chk_sort_type.isChecked(),
-            }
-        return {
-            "mode": "req",
-            "requirement": self.ed_req.toPlainText().strip(),
-            "sort": self.chk_sort_req.isChecked(),
-        }
-
-    def start(self):
-        if not self.questions:
-            QMessageBox.information(self, "Chưa có dữ liệu",
-                                    "Hãy thêm ít nhất một file .tex trước.")
-            return
-        if self.sub.currentIndex() == 1:
-            self._start_offline()
-            return
-
-        crit = self._collect_criteria()
-
-        if crit["mode"] == "req" and not crit["requirement"]:
-            QMessageBox.information(
-                self, "Chưa nhập yêu cầu",
-                "Hãy mô tả nội dung muốn lọc ở ô bên trên.")
-            return
-
-        cfg = load_cfg()
-        self.cfg = cfg
-        w = FilterWorker(cfg, self.questions, crit)
-        if w._needs_ai() and not provider_keys(cfg):
-            pid, _ = active_provider(cfg)
-            QMessageBox.warning(
-                self, "Chưa có API key",
-                f"Cách lọc này cần AI (phân dạng / hiểu yêu cầu / chấm độ khó).\n"
-                f"Hãy vào '⚙ Cài đặt & API' nhập key cho "
-                f"{PROVIDERS[pid]['name']}.\n\n"
-                f"Mẹo: lọc theo loại câu ở tab ① mà TẮT sắp xếp độ khó thì "
-                f"không cần key.")
-            return
-
-        self.result = []
-        self._fill_table([])
-        self.b_run.setEnabled(False)
-        self.b_stop.setEnabled(True)
-        self.bar.setRange(0, 0)
-        self.bar.setFormat("Đang lọc...")
-        self.lb_status.setText("Đang chuẩn bị...")
-        self.worker = w
-        self.worker.progress.connect(self.on_progress)
-        self.worker.finished_ok.connect(self.on_done)
-        self.worker.stopped.connect(self.on_stopped)
-        self.worker.failed.connect(self.on_failed)
-        self.worker.start()
-
-    def stop(self):
-        if self.worker is not None:
-            self.worker.request_stop()
-            self.lb_status.setText("Đang dừng...")
-            self.b_stop.setEnabled(False)
-
-    def on_progress(self, done, total, msg):
-        if total > 0:
-            self.bar.setRange(0, total)
-            self.bar.setValue(done)
-            self.bar.setFormat(f"{done}/{total} lô — %p%")
-        self.lb_status.setText(msg)
-
-    def _finish_ui(self):
-        self.b_run.setEnabled(True)
-        self.b_stop.setEnabled(False)
-        self.worker = None
-
-    def on_done(self, qs):
-        self.result = qs
-        self._fill_table(qs)
-        self.bar.setRange(0, 1)
-        self.bar.setValue(1)
-        self.bar.setFormat(f"Xong ✓  ({len(qs)} câu)")
-        self.lb_status.setText(f"Lọc xong: {len(qs)} câu phù hợp.")
-        self._finish_ui()
-        if not qs:
-            QMessageBox.information(
-                self, "Không có câu nào",
-                "Không tìm thấy câu nào thỏa mãn tiêu chí.\n"
-                "Thử nới lỏng điều kiện hoặc mô tả yêu cầu rõ hơn.")
-
-    def on_stopped(self, qs):
-        self.bar.setRange(0, 1)
-        self.bar.setValue(0)
-        self.bar.setFormat("Đã dừng")
-        self.lb_status.setText("Đã dừng giữa chừng.")
-        self._finish_ui()
-
-    def on_failed(self, msg):
-        self.bar.setRange(0, 1)
-        self.bar.setValue(0)
-        self.bar.setFormat("Lỗi ✖")
-        self.lb_status.setText("")
-        self._finish_ui()
-        QMessageBox.critical(self, "Lỗi khi lọc", msg)
-
-    def _fill_table(self, qs):
-        self.table.setRowCount(len(qs))
-        NG = {"mã": "mã %[...]", "ước lượng": "ước lượng"}
-        for r, q in enumerate(qs):
-            lv = q.get("muc_bac") or q.get("level") or 0
-            ten = q.get("muc") or LEVEL_NAMES.get(lv, "")
-            vals = [str(r + 1), QTYPE_NAME.get(q.get("qtype"), "?"),
-                    ten or "— chưa rõ —",
-                    NG.get(q.get("muc_nguon", ""), "—"),
-                    str(q.get("diem", "")) if q.get("diem") else "",
-                    q.get("ma", ""), q.get("source", ""),
-                    q.get("preview", "")]
-            for c, v in enumerate(vals):
-                it = QTableWidgetItem(v)
-                if c == 7:
-                    it.setToolTip(q.get("preview", ""))
-                if c == 3 and q.get("muc_nguon") == "ước lượng":
-                    it.setForeground(QColor("#ffb454"))
-                if c == 2 and not lv:
-                    it.setForeground(QColor("#8b93a1"))
-                self.table.setItem(r, c, it)
-        self.lb_result.setText(f"<b>Kết quả lọc:</b> {len(qs)} câu")
-
-    # ---------------- xuất kết quả ----------------
-    def _result_tex(self):
-        return build_filtered_tex(self.result, title="Đề tổng hợp — lọc câu",
-                                  group_by_type=True)
-
-    def copy_result(self):
-        if not self.result:
-            QMessageBox.information(self, "Chưa có kết quả",
-                                    "Hãy lọc trước đã.")
-            return
-        QGuiApplication.clipboard().setText(self._result_tex())
-        self.lb_status.setText("Đã sao chép nội dung .tex vào clipboard.")
-
-    def export_result(self):
-        if not self.result:
-            QMessageBox.information(self, "Chưa có kết quả",
-                                    "Hãy lọc trước đã.")
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Lưu file .tex tổng hợp", "de-tong-hop.tex", "LaTeX (*.tex)")
-        if not path:
-            return
-        try:
-            export_tex(self._result_tex(), path)
-        except Exception as e:
-            QMessageBox.critical(self, "Lỗi ghi file", str(e))
-            return
-        QMessageBox.information(
-            self, "Đã xuất file",
-            f"Đã lưu {len(self.result)} câu vào:\n{path}")
 
 
 # ============================================================================
@@ -9182,38 +7655,24 @@ class FilterPanel(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_NAME)
-        # icon cửa sổ (tìm file icon cạnh chương trình)
-        try:
-            here = os.path.dirname(os.path.abspath(__file__))
-        except NameError:
-            here = os.getcwd()
-        for name in ("mathtikz.ico", "mathtikz.png", "icon.ico", "icon.png"):
-            p = os.path.join(here, name)
-            if os.path.exists(p):
-                self.setWindowIcon(QIcon(p))
-                break
-        self.resize(1500, 880)
-
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
+        self.boloc = BoLoc()
+        self.boloc.load()
         self.panel_mc = MathConvertPanel(self)
         self.panel_tz = TikzManagerPanel(self)
-        self.panel_fl = FilterPanel(self)
         self.panel_mau = MauTrinhBayPanel(self)
-        self.tabs.addTab(self.panel_mc, "  📄  MathConvert Pro  ")
-        self.tabs.addTab(self.panel_tz, "  ◯  TikZ Manager  ")
-        self.tabs.addTab(self.panel_fl, "  🔎  Lọc câu hỏi  ")
-        self.tabs.addTab(self.panel_mau, "  📐  Code mẫu  ")
-        self.tabs.currentChanged.connect(self._on_tab_changed)
-        self.setCentralWidget(self.tabs)
+        ui_layout.shell(self, ui_api())
 
-        QShortcut(QKeySequence("Ctrl+Tab"), self,
-                  activated=lambda: self.tabs.setCurrentIndex(
-                      (self.tabs.currentIndex() + 1) % self.tabs.count()))
-
-        if not provider_keys(self.panel_mc.cfg):
-            QTimer.singleShot(400, self._first_run_hint)
+    def navigate(self, index):
+        self.active_nav = index
+        if index < 5:
+            self.pages.setCurrentIndex(0)
+            self.panel_mc.switch_page(index)
+        else:
+            self.pages.setCurrentIndex(1 if index == 5 else 2)
+        for i, button in enumerate(self.nav_buttons):
+            button.setChecked(i == index)
+        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày"]
+        self.breadcrumb.setText(sections[index])
 
     def _on_tab_changed(self, idx):
         # sang tab TikZ thì cập nhật lại nhãn API (key có thể vừa đổi)
@@ -9230,7 +7689,7 @@ class MainWindow(QMainWindow):
             "Key này dùng chung cho cả tab TikZ Manager, chỉ cần nhập một lần.")
 
     def _active_workers(self):
-        candidates = [getattr(self.panel_fl, "worker", None)]
+        candidates = []
         for i in range(self.panel_mc.stack.count()):
             page = self.panel_mc.stack.widget(i)
             candidates.extend(getattr(page, name, None)
@@ -9254,6 +7713,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev):
         workers = self._active_workers()
         if not workers:
+            self._closing = True
             cleanup_render_dirs()
             ev.accept()
             return
@@ -9324,17 +7784,11 @@ def main():
     migrate_old_data()
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    configure_fonts(app)
+    app.setWindowIcon(application_icon())
+    app.setFont(QFont("Segoe UI", 10))
     apply_dark_palette(app)      # giữ giao diện tối kể cả khi Windows sáng
     app.setStyleSheet(QSS)
-    try:
-        _here = os.path.dirname(os.path.abspath(__file__))
-    except NameError:
-        _here = os.getcwd()
-    for _n in ("mathtikz.ico", "mathtikz.png"):
-        _p = os.path.join(_here, _n)
-        if os.path.exists(_p):
-            app.setWindowIcon(QIcon(_p))
-            break
     win = MainWindow()
     win.show()
     sys.exit(app.exec())

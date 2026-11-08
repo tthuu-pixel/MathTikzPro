@@ -20,16 +20,29 @@ def run(app_module, report_file):
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
     m.ensure_dirs()
     app = m.QApplication([])
+    from PySide6.QtGui import QFontDatabase
+    font_root = Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts'
+    for filename in ('segoeui.ttf', 'segoeuib.ttf', 'consola.ttf'):
+        font_file = font_root/filename
+        if font_file.exists():
+            QFontDatabase.addApplicationFont(str(font_file))
+    app.setStyle('Fusion')
+    app.setFont(m.QFont('Segoe UI', 10))
+    m.apply_dark_palette(app)
+    app.setStyleSheet(m.QSS)
+    app.setWindowIcon(m.application_icon())
     m.MainWindow._first_run_hint = lambda self: None
     window = m.MainWindow()
     window.show()
     app.processEvents()
-    result = {'tabs': window.tabs.count(), 'visible': window.isVisible()}
+    result = {'sections': window.pages.count(), 'navigation_items': len(window.nav_buttons),
+              'filter_removed': not hasattr(window, 'panel_fl'), 'visible': window.isVisible()}
     window.grab().save(str(report.with_suffix('.png')))
     m.QTimer.singleShot(100, window.close)
     m.QTimer.singleShot(5000, app.quit)
     app.exec()
     result['closed'] = not window.isVisible()
-    result['passed'] = result['tabs'] == 4 and result['visible'] and result['closed']
+    result['passed'] = (result['sections'] == 3 and result['navigation_items'] == 7
+                        and result['filter_removed'] and result['visible'] and result['closed'])
     report.write_text(json.dumps(result, indent=2), encoding='utf-8')
     return 0 if result['passed'] else 1

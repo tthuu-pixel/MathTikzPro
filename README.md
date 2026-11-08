@@ -1,33 +1,44 @@
-# MathTikzPro 0.2.0 — Mr.Huu
+# MathTikzPro 0.3.0 — Mr.Huu
 
-Bốn tab: chuyển đổi tài liệu, ngân hàng TikZ, lọc câu hỏi và code mẫu.
-Bản thử nghiệm Windows 64-bit. Không cần cài Python; dùng bộ LaTeX có sẵn.
-Xem [báo cáo rà soát](REVIEW.md) để biết thay đổi và giới hạn.
+Ứng dụng Windows 64-bit để chuyển đổi và chuẩn hóa tài liệu Toán.
+Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng kèm bộ TeX.
+
+## Giao diện và chức năng
+
+- Một menu chung: Ảnh, PDF → LaTeX; Ảnh, PDF → Word; Word → LaTeX;
+  Chuẩn hóa code Word; Chuẩn hóa code LaTeX; Dữ liệu hình TikZ; Code mẫu.
+- Ảnh và PDF được nạp chung một danh sách, xử lý đúng thứ tự nguồn.
+- Kho TikZ mặc định dạng thẻ ảnh; mở cửa sổ riêng khi chỉnh sửa hoặc xem trước.
+  Các công cụ phụ nằm trong menu Thêm. Phần Lọc câu hỏi đã được bỏ khỏi giao diện.
+- Màu xanh hoàng gia, trắng và vàng; icon SVG tự thiết kế, icon Windows nhiều cỡ.
+- Đã bỏ nhóm thiết lập AI nâng cao khỏi cửa sổ cài đặt, giữ cấu hình cũ khi nâng cấp.
+- Giữ Code mẫu, thư viện và quy tắc định dạng mã Word/MathType.
 
 ## Cài đặt
 
-1. Chạy MathTikzPro-Setup-0.2.0.exe, có thể cài đè bản 0.1.0.
-2. Vào Cài đặt & API, nhập key, bấm **Tải model khả dụng** rồi chọn model
-   hoặc nhập tên model của dịch vụ. Cấu hình đã có được giữ nguyên.
-3. Trong cài đặt TikZ, chọn pdflatex nếu chưa tìm thấy. Xem trước cần Poppler
-   hoặc Ghostscript; có ô nhập thư mục công cụ PDF → ảnh.
-4. Chuyển Word qua PDF cần Microsoft Word. Đọc DOCX trực tiếp hỗ trợ chữ và
-   OMML, có thông báo và dấu vị trí cho hình/MathType-OLE chưa trích được.
+1. Chạy MathTikzPro-Setup-0.3.0.exe, có thể cài đè bản cũ.
+2. Vào Cài đặt & API, nhập key rồi tải/chọn model của dịch vụ.
+3. Trong Dữ liệu hình TikZ → Thêm → Cài đặt biên dịch, chọn pdflatex nếu chưa tìm thấy.
+   Xem trước cần Poppler hoặc Ghostscript có sẵn trên máy.
+4. Chuyển Word qua PDF cần Microsoft Word. Đọc DOCX trực tiếp hỗ trợ chữ và OMML;
+   có dấu vị trí cho hình/MathType-OLE chưa trích được.
 
-boloccauhoi.xlsx không đi kèm vì chưa được cung cấp. Có thể đặt bảng của bạn
-cạnh chương trình hoặc trong thư mục dữ liệu. Lọc cơ bản và từ khóa thủ công
-vẫn dùng được khi thiếu bảng. Kết quả Word chứa văn bản/mã công thức theo
-quy tắc ứng dụng; chưa tự biến mã công thức thành đối tượng MathType.
+Kết quả Word chứa văn bản và mã công thức theo quy tắc Word của ứng dụng;
+chưa tự biến mã công thức thành đối tượng MathType.
 
-## Dữ liệu và API key
+## Chuẩn hóa và dữ liệu
 
-Dữ liệu lưu tại `%USERPROFILE%\.mathtikz_pro`. Key mới được mã hóa DPAPI
-theo tài khoản Windows. Cấu hình cũ vẫn đọc được và được mã hóa khi lưu lại.
-Muốn chuyển key sang máy/tài khoản khác, dùng Xuất/Nhập key; tệp xuất chủ động
-này chứa key dạng văn bản. Không đưa cấu hình hay tệp xuất key lên GitHub.
-Tệp JSON hỏng được giữ nguyên và báo rõ lỗi, không bị tự thay bằng tệp rỗng.
+Quy tắc LaTeX được đóng kèm trong thư mục rules từ skill chuan-hoa-latex-toan
+của người dùng. Bảo toàn nội dung toán học, thứ tự, phương án và lời giải nguồn.
+Không tự tạo lời giải mới khi chỉ chuẩn hóa. Muốn bổ sung lời giải, chọn riêng
+Bổ sung lời giải. Có nút So sánh để kiểm tra nội dung trước khi dùng.
+Nguyên tắc bảo toàn nguồn cũng được áp dụng cho Word; định dạng Word giữ nguyên.
 
-## Chạy và kiểm thử
+Dữ liệu lưu tại `%USERPROFILE%\.mathtikz_pro`. Key được mã hóa DPAPI theo tài khoản
+Windows. Tệp xuất key chủ động chứa key dạng văn bản; không đưa lên GitHub.
+Tệp JSON hỏng được giữ nguyên và báo lỗi. Repo không kèm key hay tài liệu cá nhân.
+
+## Chạy và kiểm tra
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -35,17 +46,19 @@ python -m unittest discover -s tests -v
 python mathtikz_pro.py
 ```
 
+45 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
+Kiểm thử AI dùng mô phỏng; chất lượng kết quả phụ thuộc model và tài liệu nguồn.
+Word/MathType và render với bộ TeX của máy người dùng cần được thử thực tế.
+
 ## Đóng gói
 
-Cần Python 3.12 x64, PyInstaller 6.16.0 và Inno Setup 6.
+Dùng workflow Build Windows installer trên GitHub Actions, hoặc Python 3.12 x64,
+PyInstaller 6.16.0 và Inno Setup 6:
 
 ```powershell
 python -m pip install pyinstaller==6.16.0
-python -m PyInstaller --noconfirm --windowed --onedir --name MathTikzPro --collect-all openpyxl --exclude-module pandas --exclude-module scipy --exclude-module numpy --exclude-module matplotlib mathtikz_pro.py
+python -m PyInstaller --noconfirm --windowed --onedir --name MathTikzPro --icon assets/app.ico --add-data "assets;assets" --add-data "rules;rules" --collect-all openpyxl --exclude-module pandas --exclude-module scipy --exclude-module numpy --exclude-module matplotlib mathtikz_pro.py
 & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer.iss
 ```
 
-35 kiểm thử hồi quy đã đạt. API dùng mô phỏng; Word/MathType thực tế và render
-thực tế chưa được xác nhận. Trang Làm đẹp LaTeX có **So sánh thay đổi** để
-kiểm tra nội dung AI trước khi sử dụng.
-
+Xem [báo cáo rà soát](REVIEW.md) để biết các thay đổi trước đó.

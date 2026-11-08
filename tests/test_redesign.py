@@ -1,0 +1,165 @@
+import copy
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+import mathtikz_pro as m
+from ui_design import PATHS, icon, clean_label
+from PySide6.QtCore import QSize
+
+ROOT=Path(__file__).parents[1]
+APP = None
+# Retain wrappers until QApplication destroys native widgets.
+WINDOWS = []
+
+
+class RedesignTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        global APP
+        APP=m.QApplication.instance() or m.QApplication([])
+        cls.app=APP
+        cls.app.setQuitOnLastWindowClosed(False)
+        cls.app.setStyle('Fusion');m.configure_fonts(cls.app);cls.app.setStyleSheet(m.QSS)
+
+    @classmethod
+    def tearDownClass(cls):
+        global APP
+        cls.app.closeAllWindows()
+        cls.app.processEvents()
+        import gc
+        import shiboken6
+        icon.cache_clear()
+        shiboken6.delete(cls.app)
+        WINDOWS.clear()
+        cls.app = APP = None
+        gc.collect()
+
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(dir=ROOT)
+        root=Path(self.temp.name)
+        values={
+            'APP_DIR':str(root),'CFG_FILE':str(root/'config.json'),
+            'PROGRESS_DIR':str(root/'progress'),'THUMB_DIR':str(root/'thumbs'),
+            'LIB_FILE':str(root/'library.json'),'TZ_CFG_FILE':str(root/'tikz.json'),
+            'MAU_FILE':str(root/'mau.json'),'BADFIG_FILE':str(root/'bad.json')}
+        self.paths=patch.multiple(m,**values);self.paths.start();m.ensure_dirs()
+        self.auto=patch.object(m.TikzManagerPanel,'auto_render_missing',lambda self:None)
+        self.auto.start()
+        self.window=m.MainWindow();self.window.show();self.app.processEvents()
+        WINDOWS.append(self.window)
+
+    def tearDown(self):
+        self.window.close()
+        del self.window
+        import gc
+        gc.collect()
+        self.app.processEvents();self.auto.stop();self.paths.stop();self.temp.cleanup()
+
+    def test_navigation_is_merged_and_filter_removed(self):
+        self.assertEqual(len(self.window.nav_buttons),7)
+        self.assertEqual(self.window.panel_mc.stack.count(),5)
+        self.assertFalse(hasattr(self.window,'panel_fl'))
+        self.assertEqual(self.window.nav_buttons[0].text(),'Ảnh, PDF → LaTeX')
+        self.assertEqual(self.window.nav_buttons[1].text(),'Ảnh, PDF → Word')
+        for index in range(7):
+            self.window.navigate(index)
+            self.assertTrue(self.window.nav_buttons[index].isChecked())
+        self.assertEqual(self.window.pages.currentWidget(),self.window.panel_mau)
+
+    def test_removed_settings_do_not_change_existing_values(self):
+        cfg=copy.deepcopy(m.DEFAULT_CFG);cfg['temperature']=0.4;cfg['timeout']=123;cfg['retries']=2
+        dialog=m.SettingsDialog(cfg,self.window)
+        for field in ('sp_temp','sp_tokens','sp_timeout','sp_retry','sp_wait','sp_chunk'):
+            self.assertFalse(hasattr(dialog,field))
+        dialog.apply()
+        reloaded=m.load_cfg()
+        self.assertEqual(reloaded['temperature'],0.4)
+        self.assertEqual(reloaded['timeout'],123)
+        self.assertEqual(reloaded['retries'],2)
+
+    def test_gallery_is_default_with_editor_closed_and_full_size_cards(self):
+        panel=self.window.panel_tz
+        panel.library=[{'id':'test','name':'Tam giác','code':r'\begin{tikzpicture}\end{tikzpicture}'}]
+        panel.refresh_list();self.window.navigate(5);self.app.processEvents()
+        self.assertEqual(panel.stack.currentIndex(),1)
+        self.assertFalse(panel._editor_dialog.isVisible())
+        rect=panel.grid.visualItemRect(panel.grid.item(0))
+        self.assertGreaterEqual(rect.width(),200)
+        self.assertGreaterEqual(rect.height(),240)
+        self.assertIsNotNone(panel.editor)
+        self.assertEqual(panel.table.columnCount(),4)
+
+    def test_new_icon_family_renders_and_windows_icon_has_multiple_sizes(self):
+        for name in PATHS:
+            self.assertFalse(icon(name).pixmap(QSize(24,24)).isNull(),name)
+        from PySide6.QtGui import QIcon
+        sizes={(s.width(),s.height()) for s in QIcon(str(ROOT/'assets'/'app.ico')).availableSizes()}
+        self.assertIn((16,16),sizes)
+        self.assertIn((256,256),sizes)
+
+    def test_editor_saves_canonical_library_object_from_qt_item_copy(self):
+        panel=self.window.panel_tz
+        fig={'id':'save-test','name':'Tam giác','code':'source'}
+        panel.library=[fig]
+        panel._load_fig(dict(fig))
+        panel.editor.setPlainText('edited')
+        panel.save_current_code()
+        self.assertEqual(fig['code'],'edited')
+        self.assertEqual(m.load_library()[0]['code'],'edited')
+
+    def test_latex_mode_uses_skill_without_old_conflicts(self):
+        prompt=m.build_system_prompt(m.DEFAULT_CFG,'pdf2latex')
+        self.assertIn('CHẾ ĐỘ: CHUẨN HÓA',prompt)
+        self.assertIn(r'\ind{PHẦN I.}',prompt)
+        self.assertIn('Không tự thêm',prompt)
+        self.assertIn('tkz-euclide',prompt)
+        self.assertNotIn(r'\usepackage{tkz-euclide}',m.DEFAULT_FULL_PREAMBLE)
+        self.assertNotIn(r'\usepackage{pgfplots}',m.DEFAULT_FULL_PREAMBLE)
+
+    def test_word_rule_snapshot_unchanged(self):
+        expected=(ROOT/'rules'/'word-rules.sha256').read_text().strip()
+        self.assertEqual(hashlib.sha256(m.WORD_RULES.encode()).hexdigest(),expected)
+        self.assertIn(m.WORD_RULES,m.build_system_prompt(m.DEFAULT_CFG,'img2word'))
+
+    def test_mixed_image_and_pdf_queue_preserves_order(self):
+        source=Path(self.temp.name)/'source.pdf'
+        writer=m.PdfWriter();writer.add_blank_page(width=100,height=100);writer.add_blank_page(width=200,height=200)
+        with source.open('wb') as stream:writer.write(stream)
+        cfg=copy.deepcopy(m.DEFAULT_CFG);cfg['wait_between_pages']=0
+        items=[{'b64':'image-a','mime':'image/png','name':'A'},
+               {'kind':'pdf','path':str(source),'name':'document.pdf'},
+               {'b64':'image-b','mime':'image/png','name':'B'}]
+        worker=m.MediaWorker(cfg,items,'tex',m.media_progress_key(items,cfg,'tex'),False)
+        seen=[];done=[];errors=[]
+        worker.finished_ok.connect(done.append);worker.failed.connect(errors.append)
+        def generate(cfg,prompt,parts,**kwargs):
+            seen.append(parts[0]['kind'])
+            return 'part-'+str(len(seen))
+        with patch.object(m,'ai_generate',side_effect=generate):worker.run()
+        self.assertEqual(errors,[])
+        self.assertEqual(seen,['image','pdf','pdf','image'])
+        self.assertEqual(done,['part-1\npart-2\npart-3\npart-4'])
+
+    def test_media_formats_have_separate_progress_keys(self):
+        items=[{'b64':'data','mime':'image/png'}]
+        self.assertNotEqual(m.media_progress_key(items,m.DEFAULT_CFG,'tex'),m.media_progress_key(items,m.DEFAULT_CFG,'docx'))
+
+    def test_code_templates_keep_save_and_reload_behavior(self):
+        panel=self.window.panel_mau
+        panel.cb_lop.setCurrentIndex(panel.cb_lop.findData(9))
+        panel.cb_chuong.setCurrentText('Chương kiểm thử')
+        panel.ed_kw.setText('tam giác')
+        panel.ed_code.setPlainText(r'\loigiai{Lời giải nguồn.}')
+        panel._save()
+        saved=m.mau_load()
+        self.assertEqual(len(saved),1)
+        self.assertEqual(saved[0]['lop'],9)
+        self.assertEqual(saved[0]['code'],r'\loigiai{Lời giải nguồn.}')
+
+
+if __name__=='__main__':unittest.main()

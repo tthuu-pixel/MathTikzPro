@@ -1,3 +1,21 @@
+# Cập nhật 0.3.0 — 08/11/2026
+
+- Thiết kế lại toàn bộ khung giao diện và icon SVG/Windows theo hướng xanh hoàng gia,
+  trắng, điểm nhấn vàng; họa tiết hình học nền nhẹ. Vùng nhập và code có nền sáng.
+- Gom ảnh/PDF thành hai luồng đầu ra, hỗ trợ trộn nguồn và giữ thứ tự.
+- Đổi tên hai mục chuẩn hóa; bỏ nhóm thiết lập nâng cao và trang Lọc câu hỏi.
+- Kho TikZ dùng thẻ ảnh co giãn, mở trình sửa riêng; giữ công cụ phụ trong menu Thêm.
+- Sửa lưu code từ dữ liệu item Qt: cập nhật đúng đối tượng trong thư viện.
+- Giữ chức năng Code mẫu và nguyên vẹn bộ quy tắc định dạng Word gốc.
+- Đóng kèm bản quy tắc LaTeX từ skill người dùng, tách chuẩn hóa và giải bài.
+- Icon chương trình có đủ cỡ 16–256 px, dùng chung cho ứng dụng và bộ cài.
+- 45 kiểm thử đạt; kiểm tra tạo/chuyển/đóng giao diện và đọc tài nguyên đóng gói.
+- Không kèm bộ TeX, API key, thư viện hay tài liệu cá nhân.
+
+Báo cáo bên dưới là lịch sử rà soát bản 0.2.0; trang Lọc câu hỏi đã được bỏ ở 0.3.0.
+
+---
+
 # Rà soát 0.2.0 — 08/11/2026
 
 Đã rà soát các luồng của bốn tab và các hàm dùng chung. Mã gốc và 0.1.0
@@ -76,5 +94,4 @@ vẫn có trong lịch sử Git để đối chiếu.
 - [Claude model list](https://platform.claude.com/docs/en/api/models/list)
 - [Gemini generation API](https://ai.google.dev/api/generate-content)
 - [DeepSeek vision](https://api-docs.deepseek.com/guides/vision/)
-
 
