@@ -53,6 +53,9 @@ vẫn có trong lịch sử Git để đối chiếu.
 - **35 kiểm thử tự động đạt**, không dùng key thật hoặc phát sinh lượt AI có phí.
 - Đã kiểm tra tạo bốn tab, cài đặt, lưu/đọc key mã hóa, phản hồi giao diện khi
   gọi AI, render đến chậm, bảng/lưới tìm kiếm và đóng cửa sổ có luồng chạy.
+- Kiểm thử trên Windows GitHub đã đạt 35 bài và kiểm tra bản .exe đóng gói:
+  mở đủ bốn tab, hiện cửa sổ và đóng bình thường. Bản phát hành được tạo bởi
+  luồng đóng gói đã vượt kiểm tra này; chưa chạy trình cài lên cấu hình thật.
 - Thử gọi bộ TeX Live trên máy bị Windows trả **lỗi hệ thống 623** lúc khởi
   chạy pdflatex. **Chưa xác nhận render thực tế thành công**. Nhánh lỗi/dọn
   tệp tạm đã được kiểm tra; không tự thay bộ LaTeX trên máy.
@@ -73,4 +76,5 @@ vẫn có trong lịch sử Git để đối chiếu.
 - [Claude model list](https://platform.claude.com/docs/en/api/models/list)
 - [Gemini generation API](https://ai.google.dev/api/generate-content)
 - [DeepSeek vision](https://api-docs.deepseek.com/guides/vision/)
+
 
