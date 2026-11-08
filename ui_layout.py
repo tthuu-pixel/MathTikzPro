@@ -5,7 +5,7 @@ from PySide6.QtGui import QFont, QKeySequence, QShortcut, QAction
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout,
     QStackedWidget, QSplitter, QLineEdit, QPlainTextEdit, QProgressBar, QCheckBox,
     QComboBox, QListWidget, QTableWidget, QHeaderView, QAbstractItemView, QDialog,
-    QMenu, QDialogButtonBox)
+    QMenu, QDialogButtonBox, QGridLayout)
 from ui_design import DesignButton as Button, DesignOption as QCheckBox, icon, application_icon, raster_svg, svg, APP_SVG, FigureGallery, MathSurface, polish
 
 
@@ -177,16 +177,9 @@ def gallery(panel,m):
     root=QVBoxLayout(panel);root.setContentsMargins(0,0,0,0);root.setSpacing(14)
     row=QHBoxLayout();titles=QVBoxLayout();heading(titles,'Dữ liệu hình TikZ','Kho hình của bạn, sắp theo chủ đề và khối lớp.')
     row.addLayout(titles,1)
-    row.addWidget(button('Chọn nhiều',panel.select_all_rows,'select'))
-    row.addWidget(button('Quét .tex',panel.open_scan,'scan'))
+    row.addWidget(button('Kho Drive',panel.choose_external_folder,'folder'))
     row.addWidget(button('Thêm hình',panel.add_figure,'plus',True))
-    more=button('Thêm',glyph='more');menu=QMenu(more)
-    for text,key,callback in [('Tạo hình từ đề bài','wand',panel.figure_from_problem),('Nhập macro','upload',panel.import_macro),
-            ('Tạo ảnh xem trước','image',panel.build_thumbs),('Nhận dạng khối, bài','wand',panel.ai_nhan_dang),
-            ('Thử lại hình lỗi','refresh',panel.retry_bad),('Bỏ chọn','clear',panel.clear_selection),
-            ('Xóa hình đã chọn','trash',panel.delete_figure),('Chọn kho Drive','folder',panel.choose_external_folder),('Cài đặt biên dịch','settings',panel.open_settings)]:
-        action=menu.addAction(icon(key),text);action.triggered.connect(callback)
-    more.setMenu(menu);row.addWidget(more);root.addLayout(row)
+    root.addLayout(row)
     filter_frame,filter_layout=card();filter_layout.setContentsMargins(14,12,14,12)
     filters=QHBoxLayout()
     panel.ed_search=QLineEdit();panel.ed_search.setPlaceholderText('Tìm tên hình, chủ đề, từ khóa…')
@@ -199,7 +192,7 @@ def gallery(panel,m):
     filters.addWidget(button('Tải lại',lambda:(panel.refresh_list(),panel.reload_external()),'refresh'))
     filter_layout.addLayout(filters)
     second=QHBoxLayout();panel.chk_ai=QCheckBox('Tìm bằng AI');panel.chk_ai.setToolTip('Nhập mô tả rồi nhấn Enter.')
-    second.addWidget(panel.chk_ai);second.addStretch()
+    panel.chk_ai.hide();second.addStretch()
     panel.btn_tab_list=button('Danh sách',lambda:panel.switch_view(0),'list');panel.btn_tab_list.setCheckable(True)
     panel.btn_tab_grid=button('Thẻ ảnh',lambda:panel.switch_view(1),'library');panel.btn_tab_grid.setCheckable(True);panel.btn_tab_grid.setChecked(True)
     second.addWidget(panel.btn_tab_grid);second.addWidget(panel.btn_tab_list);filter_layout.addLayout(second);root.addWidget(filter_frame)
@@ -220,17 +213,38 @@ def gallery(panel,m):
     panel.grid=FigureGallery();panel.grid.itemSelectionChanged.connect(panel.on_select_grid)
     panel.grid.itemDoubleClicked.connect(panel.open_editor)
     panel.grid.editRequested.connect(lambda fig:panel.open_figure_editor(fig))
-    panel.grid.copyRequested.connect(lambda fig:m.QGuiApplication.clipboard().setText(fig.get('code','')))
+    panel.grid.zipRequested.connect(panel.export_figure_zip)
+    panel.grid.deleteRequested.connect(panel.delete_card)
     panel.stack.addWidget(panel.grid);panel.stack.setCurrentIndex(1);root.addWidget(panel.stack,1)
-    panel._editor_dialog=QDialog(panel);panel._editor_dialog.resize(1000,720);panel._editor_dialog.setWindowTitle('Hình TikZ')
-    dialog_layout=QVBoxLayout(panel._editor_dialog)
-    actions=QHBoxLayout();actions.addWidget(button('Lưu code',panel.save_current_code,'check',True));actions.addWidget(button('Xem trước · F5',panel.render_current,'play'))
-    actions.addWidget(button('Sao chép',panel.copy_code,'copy'));actions.addWidget(button('Thông tin hình',panel.edit_info,'edit'));actions.addStretch();dialog_layout.addLayout(actions)
-    split=QSplitter(Qt.Horizontal);panel.editor=QPlainTextEdit();panel.editor.setPlaceholderText('Code TikZ');panel.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
-    m.TikzHighlighter(panel.editor.document());split.addWidget(panel.editor);panel.preview=m.PreviewPane();split.addWidget(panel.preview);split.setSizes([500,500]);dialog_layout.addWidget(split,1)
-    close=QDialogButtonBox(QDialogButtonBox.Close);close.rejected.connect(panel._editor_dialog.reject);dialog_layout.addWidget(close)
+    panel._editor_dialog=QDialog(panel);panel._editor_dialog.resize(1280,880);panel._editor_dialog.setMinimumSize(1050,720);panel._editor_dialog.setWindowTitle('Hình TikZ')
+    dialog_layout=QVBoxLayout(panel._editor_dialog);dialog_layout.setSpacing(14)
+    form,form_layout=card();grid=QGridLayout();grid.setHorizontalSpacing(16);grid.setVerticalSpacing(10)
+    panel.figure_fields={}
+    specs=[('name','Tên hình',0,0,2),('loai','Loại hình',0,2,1),('lop','Khối lớp',0,3,1),
+           ('chu_de','Chủ đề',1,0,2),('tu_khoa','Từ khóa',1,2,1),('mo_ta','Mô tả',1,3,1),('nhom','Nhóm',2,0,2)]
+    for key,label,row,col,span in specs:
+        box=QVBoxLayout();box.setSpacing(6);box.addWidget(QLabel(label))
+        if key in ('loai','lop'):
+            edit=QComboBox();edit.addItems(['Thực tế','Hình học','Đại số','Khác'] if key=='loai' else ['Chưa gắn khối']+m.LOP_LIST)
+        else:edit=QLineEdit()
+        if key=='nhom':edit.setPlaceholderText('Ví dụ: Biển báo giao thông (có thể để trống)')
+        panel.figure_fields[key]=edit;box.addWidget(edit);grid.addLayout(box,row,col,1,span)
+    for col in range(4):grid.setColumnStretch(col,1)
+    form_layout.addLayout(grid);dialog_layout.addWidget(form)
+    split=QSplitter(Qt.Horizontal)
+    code,cv=card();top=QHBoxLayout();top.addWidget(QLabel('Mã TikZ'));top.addStretch();top.addWidget(button('Nhập .tex',panel.import_figure_code,'upload'));cv.addLayout(top)
+    panel.editor=QPlainTextEdit();panel.editor.setPlaceholderText('Code TikZ');panel.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
+    panel.figure_highlighter=m.TikzHighlighter(panel.editor.document());cv.addWidget(panel.editor,1);split.addWidget(code)
+    preview,pv=card();pv.addWidget(QLabel('Ảnh xem trước'));panel.preview=m.PreviewPane();pv.addWidget(panel.preview,1);split.addWidget(preview)
+    split.setSizes([620,620]);split.setChildrenCollapsible(False);dialog_layout.addWidget(split,1)
+    actions=QHBoxLayout()
+    for text,slot,glyph,primary in [('Build hình (F5)',panel.render_current,'play',True),('Lưu nháp trên máy',panel.save_figure_draft,'file',False),
+        ('Lưu vào kho',panel.save_current_code,'check',True),('Copy mã',panel.copy_code,'copy',False),('Tải .tex',panel.export_figure_tex,'download',False),('Tải ảnh',panel.export_figure_image,'image',False)]:
+        actions.addWidget(button(text,slot,glyph,primary))
+    dialog_layout.addLayout(actions)
     QShortcut(QKeySequence('F5'),panel._editor_dialog,activated=panel.render_current)
     QShortcut(QKeySequence.Save,panel._editor_dialog,activated=panel.save_current_code)
+
 
 
 def shell(window,m):
@@ -258,7 +272,7 @@ def shell(window,m):
     nav.addWidget(window.panel_mc.lb_provider)
     nav.addWidget(button('Quy tắc bổ sung',window.panel_mc.open_rules,'wand'))
     nav.addWidget(button('Cài đặt & API',window.panel_mc.open_settings,'settings'))
-    footer=QLabel('Mr.Huu · 0.3.1');footer.setObjectName('desc');nav.addWidget(footer)
+    footer=QLabel('Mr.Huu · 0.3.2');footer.setObjectName('desc');nav.addWidget(footer)
     outer.addWidget(sidebar)
     right=QWidget();right_layout=QVBoxLayout(right);right_layout.setContentsMargins(0,0,0,0);right_layout.setSpacing(0)
     top=QWidget();top.setObjectName('topbar');top_layout=QHBoxLayout(top);top_layout.setContentsMargins(28,17,28,17)

@@ -1,4 +1,4 @@
-# MathTikzPro 0.3.1 — Mr.Huu
+# MathTikzPro 0.3.2 — Mr.Huu
 
 Ứng dụng Windows 64-bit để chuyển đổi và chuẩn hóa tài liệu Toán.
 Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng kèm bộ TeX.
@@ -9,7 +9,7 @@ Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng k�
   Chuẩn hóa code Word; Chuẩn hóa code LaTeX; Dữ liệu hình TikZ; Code mẫu.
 - Ảnh và PDF được nạp chung một danh sách, xử lý đúng thứ tự nguồn.
 - Kho TikZ mặc định dạng thẻ ảnh; mở cửa sổ riêng khi chỉnh sửa hoặc xem trước.
-  Các công cụ phụ nằm trong menu Thêm. Phần Lọc câu hỏi đã được bỏ khỏi giao diện.
+  Thẻ có Xóa, ZIP và Edit; trình sửa có thông tin hình, mã và ảnh xem trước. Phần Lọc câu hỏi đã được bỏ khỏi giao diện.
 - Màu xanh hoàng gia, trắng và vàng; icon SVG tự thiết kế, icon Windows nhiều cỡ.
 - Đã bỏ nhóm thiết lập AI nâng cao khỏi cửa sổ cài đặt, giữ cấu hình cũ khi nâng cấp.
 - Giữ Code mẫu, thư viện và quy tắc định dạng mã Word/MathType.
@@ -22,16 +22,28 @@ Kho dùng định dạng xuất từ MATHTIKZ: `index.json` có danh sách `hinh
 `anh`, `pic` và tệp tùy chọn `macro-chung.tex`. Mã được đọc nền; ảnh xem trước được
 lưu đệm trên máy, không cần biên dịch lại mọi hình.
 
-Đổi vị trí tại Dữ liệu hình TikZ → Thêm → Chọn kho Drive. Tìm theo tên, chủ đề,
+Đổi vị trí tại Dữ liệu hình TikZ → Kho Drive. Tìm theo tên, chủ đề,
 từ khóa có hoặc không dấu. Kho gốc chỉ đọc; Lưu code tạo bản sao trong ngân hàng
 riêng. Tệp đang thiếu hoặc chưa đồng bộ được báo ở trạng thái kho, không xóa
 ngân hàng riêng. Chương trình không dùng tài khoản/kết nối Drive của Codex.
 
+## Thẻ hình và trình sửa
+
+Thẻ hiển thị ảnh, tên, loại và mô tả, kèm Xóa / ZIP / Edit. Hình được chọn có
+viền xanh đậm, nền đổi màu, nhãn Đã chọn và bộ đếm. Giữ Ctrl để chọn nhiều hình.
+Trình sửa có tên, loại, khối, chủ đề, từ khóa, mô tả và nhóm. Sáu nút ở cuối:
+Build hình (F5), Lưu nháp trên máy, Lưu vào kho, Copy mã, Tải .tex, Tải ảnh.
+Nhập .tex cũng đọc lại bản nháp JSON. Lưu vào kho là ngân hàng riêng trên máy;
+hình Drive được tạo bản sao riêng. Nút Xóa ẩn hình Drive khỏi ứng dụng; chọn lại
+Kho Drive để khôi phục các hình đã ẩn. Kho gốc không bị xóa.
+ZIP gồm figure.tex, macro.tex, metadata.json và preview.png nếu đã có ảnh.
+Build chỉ cập nhật ảnh xem trước; bấm Lưu vào kho để lưu thay đổi mã và thông tin.
+
 ## Cài đặt
 
-1. Chạy MathTikzPro-Setup-0.3.1.exe, có thể cài đè bản cũ.
+1. Chạy MathTikzPro-Setup-0.3.2.exe, có thể cài đè bản cũ.
 2. Vào Cài đặt & API, nhập key rồi tải/chọn model của dịch vụ.
-3. Trong Dữ liệu hình TikZ → Thêm → Cài đặt biên dịch, chọn pdflatex nếu chưa tìm thấy.
+3. Trong Cài đặt & API → Cài đặt biên dịch LaTeX, chọn pdflatex nếu chưa tìm thấy.
    Xem trước cần Poppler hoặc Ghostscript có sẵn trên máy.
 4. Chuyển Word qua PDF cần Microsoft Word. Đọc DOCX trực tiếp hỗ trợ chữ và OMML;
    có dấu vị trí cho hình/MathType-OLE chưa trích được.
@@ -59,7 +71,7 @@ python -m unittest discover -s tests -v
 python mathtikz_pro.py
 ```
 
-56 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
+61 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
 Kiểm thử AI dùng mô phỏng; chất lượng kết quả phụ thuộc model và tài liệu nguồn.
 Word/MathType và render với bộ TeX của máy người dùng cần được thử thực tế.
 

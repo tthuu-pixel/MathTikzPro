@@ -181,9 +181,15 @@ def polish(root):
                 widget.setIconSize(QSize(18, 18))
 
 
+def card_actions(rect):
+    return [('delete',QRectF(rect.left()+10,rect.top()+10,50,31),'Xóa'),
+            ('zip',QRectF(rect.right()-112,rect.top()+10,46,31),'ZIP'),
+            ('edit',QRectF(rect.right()-60,rect.top()+10,50,31),'Edit')]
+
+
 class FigureCardDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):
-        return QSize(max(210, self.parent().gridSize().width()), 252)
+        return QSize(max(210, self.parent().gridSize().width()), 360)
 
     def paint(self, painter, option, index):
         painter.save()
@@ -193,9 +199,9 @@ class FigureCardDelegate(QStyledItemDelegate):
         selected = bool(option.state & __import__('PySide6.QtWidgets', fromlist=['QStyle']).QStyle.State_Selected)
         path = QPainterPath()
         path.addRoundedRect(rect, 13, 13)
-        painter.fillPath(path, QColor('#F8FAFF'))
+        painter.fillPath(path, QColor('#DCE8FF' if selected else '#F8FAFF'))
         painter.setClipPath(path)
-        image_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() - 83)
+        image_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() - 135)
         painter.fillRect(image_rect, QColor('#FFFFFF'))
         picture = index.data(Qt.DecorationRole)
         if isinstance(picture, QIcon) and not picture.isNull():
@@ -209,27 +215,36 @@ class FigureCardDelegate(QStyledItemDelegate):
             painter.setFont(QFont('Segoe UI', 9))
             painter.drawText(QRectF(image_rect.x(), image_rect.center().y()+16, image_rect.width(), 20), Qt.AlignCenter, 'Chưa có ảnh xem trước')
         painter.setClipping(False)
-        for offset, key in ((39, 'edit'), (75, 'copy')):
-            button_rect = QRectF(rect.right()-offset, rect.top()+9, 29, 28)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor('#3158B9'))
-            painter.drawRoundedRect(button_rect, 7, 7)
-            painter.drawPixmap(int(button_rect.x()+6), int(button_rect.y()+5), icon(key).pixmap(18,18))
+        for key,button_rect,label in card_actions(rect):
+            painter.setPen(Qt.NoPen);painter.setBrush(QColor('#3158B9'))
+            painter.drawRoundedRect(button_rect,7,7)
+            painter.setPen(QColor('#FFCDCD' if key=='delete' else '#FFFFFF'))
+            painter.setFont(QFont('Segoe UI',10,QFont.DemiBold))
+            painter.drawText(button_rect,Qt.AlignCenter,label)
         painter.setFont(QFont('Segoe UI', 10, QFont.DemiBold))
         painter.setPen(QColor('#1F3570'))
         title_rect=QRectF(rect.x()+14, image_rect.bottom()+10, rect.width()-28, 36)
         painter.drawText(title_rect, Qt.TextWordWrap, str(fig.get('name','Hình chưa đặt tên'))[:65])
         painter.setFont(QFont('Segoe UI', 8))
-        tag=str(fig.get('lop') or fig.get('loai') or 'TikZ')
+        tag=str(fig.get('loai') or 'TikZ')
         tag_width=min(rect.width()-28, max(48, painter.fontMetrics().horizontalAdvance(tag)+18))
-        badge=QRectF(rect.x()+14, rect.bottom()-28, tag_width, 19)
+        badge=QRectF(rect.x()+14, image_rect.bottom()+57, tag_width, 23)
         painter.setBrush(QColor('#E5EDFF'))
         painter.setPen(Qt.NoPen)
         painter.drawRoundedRect(badge, 5, 5)
         painter.setPen(QColor('#3158B9'))
         painter.drawText(badge, Qt.AlignCenter, tag)
+        painter.setPen(QColor('#6377A1'))
+        description=str(fig.get('mo_ta') or fig.get('tu_khoa') or '')
+        painter.drawText(QRectF(rect.x()+14,image_rect.bottom()+91,rect.width()-28,34),Qt.TextWordWrap,description[:85])
+        if selected:
+            badge=QRectF(rect.right()-114,image_rect.bottom()-35,104,27)
+            painter.setBrush(QColor('#173E98'));painter.setPen(Qt.NoPen);painter.drawRoundedRect(badge,7,7)
+            painter.setPen(QColor('#FFFFFF'));painter.setFont(QFont('Segoe UI',10,QFont.Bold))
+            painter.drawPixmap(int(badge.left()+8),int(badge.top()+6),raster_svg(svg('check','#FFFFFF'),15))
+            painter.drawText(badge.adjusted(17,0,0,0),Qt.AlignCenter,'Đã chọn')
         painter.setBrush(Qt.NoBrush)
-        painter.setPen(QPen(QColor('#FFD45C' if selected else '#C9D9FF'), 2 if selected else 1))
+        painter.setPen(QPen(QColor('#123B95' if selected else '#C9D9FF'), 4 if selected else 1))
         painter.drawRoundedRect(rect, 13, 13)
         painter.restore()
 
@@ -237,6 +252,8 @@ class FigureCardDelegate(QStyledItemDelegate):
 class FigureGallery(QListWidget):
     editRequested = Signal(dict)
     copyRequested = Signal(dict)
+    zipRequested = Signal(dict)
+    deleteRequested = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -248,15 +265,15 @@ class FigureGallery(QListWidget):
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setSpacing(0)
         self.setItemDelegate(FigureCardDelegate(self))
-        self.setGridSize(QSize(224, 252))
+        self.setGridSize(QSize(280, 360))
         self.setObjectName('figureGallery')
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         width=max(220, self.viewport().width()-8)
-        columns=max(1,width//218)
-        self.setGridSize(QSize(width//columns,252))
+        columns=max(1,width//275)
+        self.setGridSize(QSize(width//columns,360))
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
@@ -265,11 +282,11 @@ class FigureGallery(QListWidget):
             return
         rect=self.visualItemRect(item).adjusted(6,6,-6,-6)
         pos=event.position().toPoint()
-        if rect.top()+9 <= pos.y() <= rect.top()+37:
-            if rect.right()-39 <= pos.x() <= rect.right()-10:
-                self.editRequested.emit(item.data(Qt.UserRole))
-            elif rect.right()-75 <= pos.x() <= rect.right()-46:
-                self.copyRequested.emit(item.data(Qt.UserRole))
+        for key,button_rect,_ in card_actions(QRectF(rect)):
+            if button_rect.contains(pos):
+                signal={'edit':self.editRequested,'zip':self.zipRequested,'delete':self.deleteRequested}[key]
+                signal.emit(item.data(Qt.UserRole));return
+
 
 
 class MathSurface(QWidget):

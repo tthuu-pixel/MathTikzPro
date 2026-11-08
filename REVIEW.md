@@ -1,3 +1,16 @@
+# Cập nhật 0.3.2 — 08/11/2026
+
+- Thẻ hình dạng dọc với Xóa / ZIP / Edit, tên, loại và mô tả.
+- Bỏ menu công cụ phụ và tìm AI khỏi giao diện kho; giữ kết nối Kho Drive.
+- Trình sửa hai vùng mã/ảnh, đủ 7 trường metadata và sáu nút thao tác theo mẫu.
+- Thêm xuất ZIP, mã .tex, ảnh PNG và lưu/nhập lại nháp JSON.
+- Build không tự lưu thay đổi mã; kết quả chưa lưu không ghi đè thumbnail mã gốc.
+- Xóa hình Drive là ẩn cục bộ, không ghi vào kho; chọn lại kho để khôi phục.
+- Trạng thái chọn có viền đậm, nền khác, nhãn và số lượng, không chỉ dựa vào màu.
+- 61 kiểm thử đạt, có kiểm tra metadata, xóa/ẩn và xuất không lộ dữ liệu cấu hình.
+
+---
+
 # Sửa lỗi 0.3.1 — 08/11/2026
 
 - Nguyên nhân lỗi `File ended while scanning use of \pgfkeys@qset`: bộ trích macro

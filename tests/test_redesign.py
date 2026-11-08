@@ -127,6 +127,31 @@ class RedesignTests(unittest.TestCase):
         self.assertFalse(saved[0].get('_external',False))
         self.assertEqual(saved[0]['code'],'edited copy')
 
+    def test_editor_saves_all_metadata_fields(self):
+        panel=self.window.panel_tz
+        fig={'id':'meta','name':'Hình','code':'source'};panel.library=[fig];panel._load_fig(fig)
+        for key,value in {'name':'Ống cống','chu_de':'Hình trụ','tu_khoa':'ống, cống','mo_ta':'Ống bê tông','nhom':'Công trình'}.items():
+            panel.figure_fields[key].setText(value)
+        panel.save_current_code()
+        saved=m.load_library()[0]
+        self.assertEqual(saved['name'],'Ống cống');self.assertEqual(saved['nhom'],'Công trình')
+        self.assertEqual(saved['tu_khoa'],'ống, cống');self.assertEqual(saved['tenbai'],'Hình trụ')
+
+    def test_card_delete_hides_drive_figure_without_deleting_source(self):
+        panel=self.window.panel_tz
+        fig={'id':'drive_hide','name':'Xe','code':'source','_external':True}
+        panel.library=[fig]
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):panel.delete_card(fig)
+        self.assertEqual(panel.filtered(),[])
+        self.assertEqual(panel.library,[fig])
+        self.assertIn('drive_hide',m.load_json(m.TZ_CFG_FILE,{})['hidden_external_ids'])
+
+    def test_card_delete_removes_local_figure(self):
+        panel=self.window.panel_tz
+        fig={'id':'delete','name':'Xe','code':'source'};panel.library=[fig]
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):panel.delete_card(fig)
+        self.assertEqual(panel.library,[]);self.assertEqual(m.load_library(),[])
+
     def test_latex_mode_uses_skill_without_old_conflicts(self):
         prompt=m.build_system_prompt(m.DEFAULT_CFG,'pdf2latex')
         self.assertIn('CHẾ ĐỘ: CHUẨN HÓA',prompt)

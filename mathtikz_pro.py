@@ -177,6 +177,7 @@ from types import SimpleNamespace
 from ui_design import DesignButton, DesignOption, raster_svg, svg, icon, application_icon, polish, stylesheet, configure_fonts
 import ui_layout
 from skill_rules import read_rule, NORMALIZATION_POLICY, SOLUTION_POLICY, WORD_NORMALIZATION_POLICY
+from figure_io import atomic_bytes, archive_bytes
 from tex_dependencies import dependencies as complete_dependencies, render_dependencies
 from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text
 QPushButton = DesignButton
@@ -191,7 +192,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_NAME = 'MathTikzPro 0.3.1 — Mr.Huu'
+APP_NAME = 'MathTikzPro 0.3.2 — Mr.Huu'
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -3075,6 +3076,9 @@ class SettingsDialog(QDialog):
         self.chk_word2pdf.setChecked(bool(cfg.get("auto_word2pdf", True)))
         self.chk_word2pdf.setToolTip("Cần Microsoft Word trên máy. Tắt để đọc chữ và công thức trực tiếp từ DOCX.")
         lay.addRow("Word → LaTeX:", self.chk_word2pdf)
+        compiler = QPushButton("Cài đặt biên dịch LaTeX")
+        compiler.clicked.connect(lambda: self.parent().window().panel_tz.open_settings())
+        lay.addRow("TikZ:", compiler)
 
         # Hàng nút Lưu/Hủy CỐ ĐỊNH dưới cùng (ngoài vùng cuộn)
         btns = QDialogButtonBox(
@@ -6085,6 +6089,7 @@ class TikzManagerPanel(QWidget):
                 QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho hiện tại rồi chọn lại thư mục.")
                 return
             self.cfg["external_library_dir"] = folder
+            self.cfg["hidden_external_ids"] = []
             save_json(TZ_CFG_FILE, self.cfg)
             self.reload_external()
 
@@ -6129,6 +6134,83 @@ class TikzManagerPanel(QWidget):
     def _build_ui(self):
         ui_layout.gallery(self, ui_api())
 
+    def _figure_metadata(self):
+        return {key:(widget.currentText() if isinstance(widget,QComboBox) else widget.text()).strip()
+                for key,widget in self.figure_fields.items()}
+
+    def _set_figure_fields(self,fig):
+        aliases={'chu_de':'tenbai','tu_khoa':'keywords','mo_ta':'description','nhom':'group'}
+        for key,widget in self.figure_fields.items():
+            value=str(fig.get(key,fig.get(aliases.get(key,''),'')) or '')
+            if isinstance(widget,QComboBox):
+                index=widget.findText(value);widget.setCurrentIndex(max(0,index))
+            else:widget.setText(value)
+
+    def _preview_bytes(self):
+        if not self.preview._pix:return None
+        from PySide6.QtCore import QBuffer,QIODevice
+        buffer=QBuffer();buffer.open(QIODevice.WriteOnly)
+        self.preview._pix.save(buffer,'PNG')
+        return bytes(buffer.data())
+
+    def _save_figure_file(self,title,extension,data):
+        name=re.sub(r'[<>:"/\\|?*]','_',self.figure_fields['name'].text().strip() or 'hinh')
+        path,_=QFileDialog.getSaveFileName(self._editor_dialog,title,name+extension,'Tệp (*'+extension+')')
+        if not path:return
+        try:atomic_bytes(path,data)
+        except Exception as exc:QMessageBox.warning(self._editor_dialog,'Chưa xuất được tệp',str(exc))
+
+    def import_figure_code(self):
+        path,_=QFileDialog.getOpenFileName(self._editor_dialog,'Nhập mã hoặc bản nháp','','LaTeX (*.tex);;Bản nháp (*.json)')
+        if not path:return
+        try:
+            text=Path(path).read_text(encoding='utf-8-sig')
+            if path.lower().endswith('.json'):
+                draft=json.loads(text)
+                if not isinstance(draft,dict) or not isinstance(draft.get('code'),str):raise ValueError('Bản nháp không hợp lệ.')
+                self.current_fig=None;self._draft_deps=str(draft.get('deps',''));self._set_figure_fields(draft);text=draft['code']
+            self.editor.setPlainText(text)
+            if not self.figure_fields['name'].text():self.figure_fields['name'].setText(Path(path).stem)
+            self.preview.set_message('Mã vừa nhập. Bấm F5 để dựng ảnh mới.')
+        except Exception as exc:QMessageBox.warning(self._editor_dialog,'Không nhập được tệp',str(exc))
+
+    def save_figure_draft(self):
+        draft={**self._figure_metadata(),'code':self.editor.toPlainText(),'deps':(self.current_fig or {}).get('deps',getattr(self,'_draft_deps',''))}
+        self._save_figure_file('Lưu nháp trên máy','.json',json.dumps(draft,ensure_ascii=False,indent=2).encode('utf-8'))
+
+    def export_figure_tex(self):
+        self._save_figure_file('Tải mã TikZ','.tex',self.editor.toPlainText().encode('utf-8'))
+
+    def export_figure_image(self):
+        data=self._preview_bytes()
+        if not data:
+            QMessageBox.information(self._editor_dialog,'Chưa có ảnh','Build hình trước khi tải ảnh.');return
+        self._save_figure_file('Tải ảnh xem trước','.png',data)
+
+    def export_figure_zip(self,fig):
+        path,_=QFileDialog.getSaveFileName(self,'Tải hình dạng ZIP','hinh.zip','ZIP (*.zip)')
+        if not path:return
+        try:
+            preview=Path(THUMB_DIR,fig['id']+'.png')
+            atomic_bytes(path,archive_bytes(fig,preview.read_bytes() if preview.is_file() else None))
+        except Exception as exc:QMessageBox.warning(self,'Chưa xuất được ZIP',str(exc))
+
+    def delete_card(self,fig):
+        external=bool(fig.get('_external'))
+        text=('Ẩn hình này khỏi ứng dụng? Kho Drive gốc được giữ nguyên.' if external
+              else 'Xóa hình này khỏi ngân hàng riêng trên máy?')
+        if QMessageBox.question(self,'Xóa hình',text)!=QMessageBox.Yes:return
+        try:
+            if external:
+                cfg=dict(self.cfg);cfg['hidden_external_ids']=sorted(set(cfg.get('hidden_external_ids',[]))|{fig['id']})
+                save_json(TZ_CFG_FILE,cfg);self.cfg=cfg
+            else:
+                updated=[item for item in self.library if item['id']!=fig['id']]
+                save_library(updated);self.library=updated
+            if (self.current_fig or {}).get('id')==fig['id']:self.current_fig=None
+            self.refresh_list()
+        except Exception as exc:QMessageBox.warning(self,'Chưa xóa được',str(exc))
+
     def open_figure_editor(self, fig):
         self._load_fig(fig)
         self.open_editor()
@@ -6142,50 +6224,36 @@ class TikzManagerPanel(QWidget):
         self._editor_dialog.exec()
 
     def save_current_code(self):
-        code = self.editor.toPlainText().strip()
-        if not code:
-            QMessageBox.warning(self._editor_dialog, "Chưa có code", "Nhập code TikZ trước khi lưu.")
+        code=self.editor.toPlainText().strip()
+        metadata=self._figure_metadata()
+        if not code or not metadata['name']:
+            QMessageBox.warning(self._editor_dialog,'Chưa đủ thông tin','Nhập tên hình và mã TikZ trước khi lưu.')
             return
-        if self.current_fig and self.current_fig.get("_external"):
-            fig = {k: v for k, v in self.current_fig.items() if not k.startswith("_")}
-            fig["id"] = new_id()
-            fig["name"] = fig.get("name", "Hình") + " · Bản sao riêng"
-            fig["code"] = code
-            try:
-                save_library(self.library + [fig])
-            except Exception as exc:
-                QMessageBox.warning(self._editor_dialog, "Chưa lưu được", str(exc))
-                return
-            self.library.append(fig)
-            self.current_fig = fig
-        if self.current_fig is None:
-            dlg = FigureInfoDialog(self._editor_dialog, title="Lưu hình vừa tạo")
-            if dlg.exec() != QDialog.Accepted:
-                return
-            fig = {"id": new_id(), "code": code, "source": "AI",
-                   "created": time.strftime("%Y-%m-%d %H:%M"), **dlg.values()}
-            self.library.append(fig)
-            try:
-                save_library(self.library)
-            except Exception as exc:
-                self.library.remove(fig)
-                QMessageBox.warning(self._editor_dialog, "Chưa lưu được", str(exc))
-                return
-            self.current_fig = fig
-        previous = self.current_fig.get("code", "")
-        self.current_fig["code"] = code
+        old=self.current_fig
+        fresh=old is None or old.get('_external')
+        fig={k:v for k,v in (old or {}).items() if not k.startswith('_')}
+        if fresh:
+            fig['id']=new_id()
+            fig['created']=time.strftime('%Y-%m-%d %H:%M')
+        fig.update(metadata);fig['deps']=fig.get('deps',getattr(self,'_draft_deps',''));fig['code']=code;fig['tenbai']=metadata['chu_de'];fig['dang']=metadata['chu_de']
+        updated=[entry for entry in self.library if entry.get('id')!=fig['id']]+[fig]
         try:
-            save_library(self.library)
+            save_library(updated)
         except Exception as exc:
-            self.current_fig["code"] = previous
-            QMessageBox.warning(self._editor_dialog, "Chưa lưu được", str(exc))
-            return
-        if code != previous:
-            thumb = os.path.join(THUMB_DIR, self.current_fig["id"] + ".png")
-            if os.path.isfile(thumb):
-                os.remove(thumb)
-        self.refresh_list()
-        self.lbl_status.setText("Đã lưu code hình.")
+            QMessageBox.warning(self._editor_dialog,'Chưa lưu được',str(exc));return
+        if old and not fresh and old.get('code')!=code:
+            try:Path(THUMB_DIR,fig['id']+'.png').unlink(missing_ok=True)
+            except OSError:pass
+        if old and not fresh:
+            old.clear();old.update(fig)
+            updated=[old if entry.get('id')==fig['id'] else entry for entry in updated]
+            fig=old
+        self.library=updated;self.current_fig=fig
+        if getattr(self,'_preview_code',None)==code:
+            data=self._preview_bytes()
+            if data:atomic_bytes(Path(THUMB_DIR)/(fig['id']+'.png'),data)
+        self.refresh_list();self._editor_dialog.setWindowTitle(fig['name'])
+        self.lbl_status.setText('Đã lưu vào ngân hàng riêng trên máy.')
 
     # ---------------- Danh sách ----------------
     def _clear_semantic_results(self, *_):
@@ -6198,6 +6266,8 @@ class TikzManagerPanel(QWidget):
         loai = self.cb_loai.currentText()
         out = []
         for fig in sorted(self.library, key=lambda x: x.get("name", "").lower()):
+            if fig.get("id") in self.cfg.get("hidden_external_ids", []):
+                continue
             if lop != "Tất cả" and fig.get("lop") != lop:
                 continue
             if loai != "Tất cả chủ đề" and fig.get("loai") != loai:
@@ -6270,7 +6340,9 @@ class TikzManagerPanel(QWidget):
         # Qt item data can return a copy; edits must target the saved library object.
         fig = next((entry for entry in self.library if entry.get("id") == fig.get("id")), fig)
         self.current_fig = fig
+        self._draft_deps="";self._preview_code=fig.get("code","").strip()
         self.editor.setPlainText(fig.get("code", ""))
+        self._set_figure_fields(fig)
         thumb = os.path.join(THUMB_DIR, fig["id"] + ".png")
         if os.path.exists(thumb):
             self.preview.set_image(thumb)
@@ -6279,6 +6351,7 @@ class TikzManagerPanel(QWidget):
 
     def on_select(self):
         rows = self.table.selectionModel().selectedRows()
+        self.lbl_status.setText(f"{len(self.filtered())} hình · Đã chọn {len(rows)} hình")
         if rows:
             fig = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
             if fig:
@@ -6286,6 +6359,7 @@ class TikzManagerPanel(QWidget):
 
     def on_select_grid(self):
         items = self.grid.selectedItems()
+        self.lbl_status.setText(f"{len(self.filtered())} hình · Đã chọn {len(items)} hình")
         if items:
             fig = items[0].data(Qt.UserRole)
             if fig:
@@ -6298,10 +6372,7 @@ class TikzManagerPanel(QWidget):
             self.preview.set_message("Chưa có code để render.")
             return
         # nạp kèm màu/thư viện riêng của hình (lấy được lúc quét file .tex)
-        self.cfg["_deps"] = (self.current_fig or {}).get("deps", "")
-        if self.current_fig is not None:
-            self.current_fig["code"] = code
-            save_library(self.library)
+        self.cfg["_deps"] = (self.current_fig or {}).get("deps", getattr(self,"_draft_deps",""))
         self.preview.set_message("⏳ Đang biên dịch LaTeX...")
         old = self.render_worker
         if old is not None and old.isRunning():
@@ -6338,7 +6409,8 @@ class TikzManagerPanel(QWidget):
                 self.preview.set_message("⚠ " + (err or "Không tạo được ảnh."))
                 return
             self.preview.set_image(png)
-            if target is not None:
+            self._preview_code=worker.code.strip() if worker else None
+            if target is not None and target.get("code", "").strip() == worker.code.strip():
                 shutil.copyfile(png, os.path.join(THUMB_DIR, target_id + ".png"))
                 bad = load_bad_figures() - {target_id}
                 save_json(BADFIG_FILE, sorted(bad))
@@ -6349,17 +6421,11 @@ class TikzManagerPanel(QWidget):
             cleanup_render_output(png)
 
     def add_figure(self):
-        dlg = FigureInfoDialog(self, title="Thêm hình mới")
-        if dlg.exec() != QDialog.Accepted:
-            return
-        v = dlg.values()
-        fig = {"id": new_id(), "code": SAMPLE_CODE, "source": "thủ công",
-               "created": time.strftime("%Y-%m-%d %H:%M"), **v}
-        self.library.append(fig)
-        save_library(self.library)
-        self.refresh_list()
-        self._load_fig(fig)
-        self.open_editor()
+        self.current_fig=None;self._draft_deps="";self._preview_code=None
+        self.editor.clear();self._set_figure_fields({})
+        self.preview.set_message('Nhập mã TikZ rồi bấm Build hình (F5).')
+        self._editor_dialog.setWindowTitle('Thêm hình')
+        self._editor_dialog.exec()
 
     def edit_info(self, *_):
         if not self.current_fig:

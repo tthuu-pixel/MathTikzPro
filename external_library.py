@@ -72,6 +72,7 @@ def read_folder(folder, extract_deps, stop_check=None, thumbnail_dir=None):
                 'tenbai':str(row.get('chuDe') or ''),'code':code,
                 'deps':'\n'.join(x for x in (common,extract_deps(code)) if x.strip()),
                 'source':str(path),'created':str(row.get('capNhat') or ''),
+                'chu_de':str(row.get('chuDe') or ''),'tu_khoa':str(row.get('tuKhoa') or ''),'mo_ta':str(row.get('moTa') or ''),'nhom':str(row.get('nhom') or ''),
                 '_external':True,'_root':str(root),'_source_image':str(image) if image else '',
                 '_pic_file':str(pic) if pic else '','_pic_name':row.get('tenPic',''),
                 '_bounds':row.get('khung'),'_search':search_text(metadata)})

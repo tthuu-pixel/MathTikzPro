@@ -1,4 +1,4 @@
-#define AppVersion "0.3.1"
+#define AppVersion "0.3.2"
 #ifndef BuildDir
 #define BuildDir "dist\MathTikzPro"
 #endif
@@ -12,7 +12,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..
-OutputBaseFilename=MathTikzPro-Setup-0.3.1
+OutputBaseFilename=MathTikzPro-Setup-0.3.2
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
