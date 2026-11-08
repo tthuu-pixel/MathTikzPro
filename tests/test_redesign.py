@@ -50,6 +50,8 @@ class RedesignTests(unittest.TestCase):
         self.paths=patch.multiple(m,**values);self.paths.start();m.ensure_dirs()
         self.auto=patch.object(m.TikzManagerPanel,'auto_render_missing',lambda self:None)
         self.auto.start()
+        self.external=patch.object(m.TikzManagerPanel,'reload_external',lambda self:None)
+        self.external.start()
         self.window=m.MainWindow();self.window.show();self.app.processEvents()
         WINDOWS.append(self.window)
 
@@ -58,7 +60,7 @@ class RedesignTests(unittest.TestCase):
         del self.window
         import gc
         gc.collect()
-        self.app.processEvents();self.auto.stop();self.paths.stop();self.temp.cleanup()
+        self.app.processEvents();self.auto.stop();self.external.stop();self.paths.stop();self.temp.cleanup()
 
     def test_navigation_is_merged_and_filter_removed(self):
         self.assertEqual(len(self.window.nav_buttons),7)
@@ -111,6 +113,19 @@ class RedesignTests(unittest.TestCase):
         panel.save_current_code()
         self.assertEqual(fig['code'],'edited')
         self.assertEqual(m.load_library()[0]['code'],'edited')
+
+    def test_drive_figure_is_saved_as_local_copy_and_not_written_into_source(self):
+        panel=self.window.panel_tz
+        original={'id':'drive_test','name':'Xe','code':'original','_external':True}
+        panel._external_loaded([original],[])
+        panel._load_fig(original)
+        panel.editor.setPlainText('edited copy')
+        panel.save_current_code()
+        self.assertEqual(original['code'],'original')
+        saved=m.load_library()
+        self.assertEqual(len(saved),1)
+        self.assertFalse(saved[0].get('_external',False))
+        self.assertEqual(saved[0]['code'],'edited copy')
 
     def test_latex_mode_uses_skill_without_old_conflicts(self):
         prompt=m.build_system_prompt(m.DEFAULT_CFG,'pdf2latex')

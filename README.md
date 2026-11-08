@@ -1,4 +1,4 @@
-# MathTikzPro 0.3.0 — Mr.Huu
+# MathTikzPro 0.3.1 — Mr.Huu
 
 Ứng dụng Windows 64-bit để chuyển đổi và chuẩn hóa tài liệu Toán.
 Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng kèm bộ TeX.
@@ -14,9 +14,22 @@ Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng k�
 - Đã bỏ nhóm thiết lập AI nâng cao khỏi cửa sổ cài đặt, giữ cấu hình cũ khi nâng cấp.
 - Giữ Code mẫu, thư viện và quy tắc định dạng mã Word/MathType.
 
+## Tự đọc kho trên Google Drive
+
+Ứng dụng tự đọc `I:\My Drive\kho-tikz` khi khởi động, khi mở Dữ liệu hình TikZ,
+và khi bấm Tải lại. Cần Google Drive for desktop đang chạy và thư mục đã đồng bộ.
+Kho dùng định dạng xuất từ MATHTIKZ: `index.json` có danh sách `hinh`, đường dẫn `ma`,
+`anh`, `pic` và tệp tùy chọn `macro-chung.tex`. Mã được đọc nền; ảnh xem trước được
+lưu đệm trên máy, không cần biên dịch lại mọi hình.
+
+Đổi vị trí tại Dữ liệu hình TikZ → Thêm → Chọn kho Drive. Tìm theo tên, chủ đề,
+từ khóa có hoặc không dấu. Kho gốc chỉ đọc; Lưu code tạo bản sao trong ngân hàng
+riêng. Tệp đang thiếu hoặc chưa đồng bộ được báo ở trạng thái kho, không xóa
+ngân hàng riêng. Chương trình không dùng tài khoản/kết nối Drive của Codex.
+
 ## Cài đặt
 
-1. Chạy MathTikzPro-Setup-0.3.0.exe, có thể cài đè bản cũ.
+1. Chạy MathTikzPro-Setup-0.3.1.exe, có thể cài đè bản cũ.
 2. Vào Cài đặt & API, nhập key rồi tải/chọn model của dịch vụ.
 3. Trong Dữ liệu hình TikZ → Thêm → Cài đặt biên dịch, chọn pdflatex nếu chưa tìm thấy.
    Xem trước cần Poppler hoặc Ghostscript có sẵn trên máy.
@@ -46,7 +59,7 @@ python -m unittest discover -s tests -v
 python mathtikz_pro.py
 ```
 
-45 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
+56 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
 Kiểm thử AI dùng mô phỏng; chất lượng kết quả phụ thuộc model và tài liệu nguồn.
 Word/MathType và render với bộ TeX của máy người dùng cần được thử thực tế.
 

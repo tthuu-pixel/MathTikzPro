@@ -184,7 +184,7 @@ def gallery(panel,m):
     for text,key,callback in [('Tạo hình từ đề bài','wand',panel.figure_from_problem),('Nhập macro','upload',panel.import_macro),
             ('Tạo ảnh xem trước','image',panel.build_thumbs),('Nhận dạng khối, bài','wand',panel.ai_nhan_dang),
             ('Thử lại hình lỗi','refresh',panel.retry_bad),('Bỏ chọn','clear',panel.clear_selection),
-            ('Xóa hình đã chọn','trash',panel.delete_figure),('Cài đặt biên dịch','settings',panel.open_settings)]:
+            ('Xóa hình đã chọn','trash',panel.delete_figure),('Chọn kho Drive','folder',panel.choose_external_folder),('Cài đặt biên dịch','settings',panel.open_settings)]:
         action=menu.addAction(icon(key),text);action.triggered.connect(callback)
     more.setMenu(menu);row.addWidget(more);root.addLayout(row)
     filter_frame,filter_layout=card();filter_layout.setContentsMargins(14,12,14,12)
@@ -196,7 +196,7 @@ def gallery(panel,m):
     panel.cb_loai=QComboBox();panel.cb_loai.addItems(['Tất cả chủ đề']+m.LOAI_LIST);panel.cb_loai.setMinimumWidth(162)
     panel.cb_lop.currentIndexChanged.connect(panel.refresh_list);panel.cb_loai.currentIndexChanged.connect(panel.refresh_list)
     filters.addWidget(panel.cb_lop);filters.addWidget(panel.cb_loai)
-    filters.addWidget(button('Tải lại',panel.refresh_list,'refresh'))
+    filters.addWidget(button('Tải lại',lambda:(panel.refresh_list(),panel.reload_external()),'refresh'))
     filter_layout.addLayout(filters)
     second=QHBoxLayout();panel.chk_ai=QCheckBox('Tìm bằng AI');panel.chk_ai.setToolTip('Nhập mô tả rồi nhấn Enter.')
     second.addWidget(panel.chk_ai);second.addStretch()
@@ -204,7 +204,8 @@ def gallery(panel,m):
     panel.btn_tab_grid=button('Thẻ ảnh',lambda:panel.switch_view(1),'library');panel.btn_tab_grid.setCheckable(True);panel.btn_tab_grid.setChecked(True)
     second.addWidget(panel.btn_tab_grid);second.addWidget(panel.btn_tab_list);filter_layout.addLayout(second);root.addWidget(filter_frame)
     status=QHBoxLayout();panel.lbl_status=QLabel('');panel.lbl_status.setObjectName('desc');status.addWidget(panel.lbl_status)
-    panel.lb_auto=QLabel('');panel.lb_auto.setObjectName('status');panel.lb_auto.hide();status.addWidget(panel.lb_auto);status.addStretch()
+    panel.lb_auto=QLabel('');panel.lb_auto.setObjectName('status');panel.lb_auto.hide();status.addWidget(panel.lb_auto)
+    panel.lb_source=QLabel('Kho Drive');panel.lb_source.setObjectName('desc');status.addWidget(panel.lb_source);status.addStretch()
     status.addWidget(button('Mở hình',panel.open_editor,'edit'));root.addLayout(status)
     panel.stack=QStackedWidget()
     panel.table=QTableWidget(0,4);panel.table.setHorizontalHeaderLabels(['Tên hình','Hình ảnh','Khối lớp','Bài học'])
@@ -257,7 +258,7 @@ def shell(window,m):
     nav.addWidget(window.panel_mc.lb_provider)
     nav.addWidget(button('Quy tắc bổ sung',window.panel_mc.open_rules,'wand'))
     nav.addWidget(button('Cài đặt & API',window.panel_mc.open_settings,'settings'))
-    footer=QLabel('Mr.Huu · 0.3.0');footer.setObjectName('desc');nav.addWidget(footer)
+    footer=QLabel('Mr.Huu · 0.3.1');footer.setObjectName('desc');nav.addWidget(footer)
     outer.addWidget(sidebar)
     right=QWidget();right_layout=QVBoxLayout(right);right_layout.setContentsMargins(0,0,0,0);right_layout.setSpacing(0)
     top=QWidget();top.setObjectName('topbar');top_layout=QHBoxLayout(top);top_layout.setContentsMargins(28,17,28,17)

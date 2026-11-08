@@ -177,6 +177,8 @@ from types import SimpleNamespace
 from ui_design import DesignButton, DesignOption, raster_svg, svg, icon, application_icon, polish, stylesheet, configure_fonts
 import ui_layout
 from skill_rules import read_rule, NORMALIZATION_POLICY, SOLUTION_POLICY, WORD_NORMALIZATION_POLICY
+from tex_dependencies import dependencies as complete_dependencies, render_dependencies
+from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text
 QPushButton = DesignButton
 QCheckBox = DesignOption
 
@@ -189,7 +191,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_NAME = 'MathTikzPro 0.3.0 — Mr.Huu'
+APP_NAME = 'MathTikzPro 0.3.1 — Mr.Huu'
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -4438,6 +4440,7 @@ DEFAULT_FULL_PREAMBLE = '\\documentclass[tikz,border=4mm]{standalone}\n\\usepack
 
 
 TZ_DEFAULT_CFG = {
+    "external_library_dir": DEFAULT_EXTERNAL_ROOT,
     "latex_cmd": "pdflatex",
     "dpi": 200,
     "thumb_dpi": 110,
@@ -4688,7 +4691,7 @@ def load_library():
 
 
 def save_library(lib):
-    save_json(LIB_FILE, lib)
+    save_json(LIB_FILE, [fig for fig in lib if not fig.get("_external")])
 
 
 def code_hash(code: str) -> str:
@@ -4720,28 +4723,15 @@ _DEP_PATTERNS = (
 )
 
 
-def extract_tex_deps(text, max_chars=4000):
-    """Lấy các định nghĩa màu / thư viện / style dùng chung trong file .tex,
-    để hình trích ra vẫn biên dịch đúng màu và kiểu nét như bản gốc."""
-    if not text:
-        return ""
-    # bỏ phần bên trong các khối tikzpicture (đó là code hình, không phải deps)
-    outside = []
-    last = 0
-    for s, e, _c in extract_tikz_blocks(text):
-        outside.append(text[last:s])
-        last = e
+def extract_tex_deps(text, max_chars=None):
+    """Extract complete shared declarations; never flatten comment lines."""
+    outside=[]
+    last=0
+    for start,end,_ in extract_tikz_blocks(text):
+        outside.append(text[last:start])
+        last=end
     outside.append(text[last:])
-    scope = "\n".join(outside)
-    scope = re.sub(r"(?m)^\s*%.*$", "", scope)          # bỏ dòng comment
-    found, seen = [], set()
-    for pat in _DEP_PATTERNS:
-        for m in re.finditer(pat, scope):
-            s = re.sub(r"\s+", " ", m.group(0)).strip()
-            if s not in seen:
-                seen.add(s)
-                found.append(s)
-    return "\n".join(found)
+    return complete_dependencies("\n".join(outside))
 
 
 def extract_tikz_blocks(text: str):
@@ -4982,7 +4972,7 @@ def compile_tikz(code: str, cfg: dict, dpi: int = None) -> tuple:
             body = "\\begin{tikzpicture}\n" + body + "\n\\end{tikzpicture}"
         full = (cfg.get("full_preamble") or "").strip()
         extra = (cfg.get("user_preamble") or "").strip()
-        deps = (cfg.get("_deps") or "").strip()      # màu/style riêng của hình này
+        deps = render_dependencies((cfg.get("_deps") or "").strip())
         if deps:
             extra = (extra + "\n" + deps).strip()
         if full:
@@ -5106,7 +5096,7 @@ def compile_tikz_batch(codes, cfg, dpi=None, timeout=None):
         bodies.append(b)
     full = (cfg.get("full_preamble") or "").strip()
     extra = (cfg.get("user_preamble") or "").strip()
-    deps = (cfg.get("_deps") or "").strip()
+    deps = render_dependencies((cfg.get("_deps") or "").strip())
     if deps:
         extra = (extra + "\n" + deps).strip()
     doc = "\n".join(bodies)
@@ -6043,6 +6033,31 @@ SAMPLE_CODE = r"""\begin{tikzpicture}[scale=1, font=\footnotesize, line join=rou
 \end{tikzpicture}"""
 
 
+class ExternalLibraryWorker(ManagedThread):
+    loaded = Signal(list, list)
+    failed = Signal(str)
+
+    def __init__(self, folder, parent=None):
+        super().__init__(parent)
+        self.folder = folder
+        self._stop = False
+
+    def stop(self):
+        self._stop = True
+
+    def run(self):
+        try:
+            figures, warnings = read_external_folder(self.folder, extract_tex_deps,
+                lambda: self._stop, THUMB_DIR)
+            if not self._stop:
+                self.loaded.emit(figures, warnings)
+        except InterruptedError:
+            pass
+        except Exception as exc:
+            if not self._stop:
+                self.failed.emit(str(exc))
+
+
 class TikzManagerPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -6053,12 +6068,55 @@ class TikzManagerPanel(QWidget):
         self.thumb_worker = None
         self.auto_worker = None
         self.current_fig = None
+        self.library_worker = None
         self._build_ui()
         # tự render những hình chưa có ảnh, chạy nền sau khi giao diện đã hiện
         self.ed_search.textChanged.connect(self._clear_semantic_results)
         self.chk_ai.toggled.connect(self._clear_semantic_results)
         QTimer.singleShot(1200, self.auto_render_missing)
+        QTimer.singleShot(250, self.reload_external)
         self.refresh_list()
+
+    def choose_external_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục kho-tikz có index.json",
+                                                  self.cfg.get("external_library_dir", DEFAULT_EXTERNAL_ROOT))
+        if folder:
+            if self.library_worker is not None and self.library_worker.isRunning():
+                QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho hiện tại rồi chọn lại thư mục.")
+                return
+            self.cfg["external_library_dir"] = folder
+            save_json(TZ_CFG_FILE, self.cfg)
+            self.reload_external()
+
+    def reload_external(self):
+        if getattr(self.window(), "_closing", False):
+            return
+        if self.library_worker is not None and self.library_worker.isRunning():
+            return
+        folder = self.cfg.get("external_library_dir", DEFAULT_EXTERNAL_ROOT)
+        if not folder:
+            return
+        self.lb_source.setText("Đang đọc kho Drive…")
+        self.lb_source.setToolTip(folder)
+        self.library_worker = ExternalLibraryWorker(folder, self)
+        self.library_worker.loaded.connect(self._external_loaded)
+        self.library_worker.failed.connect(self._external_failed)
+        self.library_worker.start()
+
+    def _external_loaded(self, figures, warnings):
+        if getattr(self.window(), "_closing", False):
+            return
+        self.library = [fig for fig in self.library if not fig.get("_external")] + figures
+        self._semantic_ids = None
+        if self.current_fig and self.current_fig.get("_external"):
+            self.current_fig = None
+        self.refresh_list()
+        self.lb_source.setText(f"Kho Drive · {len(figures)} hình" + (f" · {len(warnings)} lưu ý" if warnings else ""))
+        self.lb_source.setToolTip(self.cfg.get("external_library_dir", "") + "\n" + "\n".join(warnings[:8]))
+
+    def _external_failed(self, error):
+        self.lb_source.setText("Kho Drive chưa sẵn sàng")
+        self.lb_source.setToolTip(error + "\nKiểm tra Google Drive và thư mục kho-tikz, rồi bấm Tải lại.")
 
     # ---------------- UI ----------------
     def _sidebar_button(self, text, slot, primary=True):
@@ -6088,6 +6146,18 @@ class TikzManagerPanel(QWidget):
         if not code:
             QMessageBox.warning(self._editor_dialog, "Chưa có code", "Nhập code TikZ trước khi lưu.")
             return
+        if self.current_fig and self.current_fig.get("_external"):
+            fig = {k: v for k, v in self.current_fig.items() if not k.startswith("_")}
+            fig["id"] = new_id()
+            fig["name"] = fig.get("name", "Hình") + " · Bản sao riêng"
+            fig["code"] = code
+            try:
+                save_library(self.library + [fig])
+            except Exception as exc:
+                QMessageBox.warning(self._editor_dialog, "Chưa lưu được", str(exc))
+                return
+            self.library.append(fig)
+            self.current_fig = fig
         if self.current_fig is None:
             dlg = FigureInfoDialog(self._editor_dialog, title="Lưu hình vừa tạo")
             if dlg.exec() != QDialog.Accepted:
@@ -6132,7 +6202,7 @@ class TikzManagerPanel(QWidget):
                 continue
             if loai != "Tất cả chủ đề" and fig.get("loai") != loai:
                 continue
-            if q and not self.chk_ai.isChecked() and q not in fig.get("name", "").lower():
+            if q and not self.chk_ai.isChecked() and search_text(q) not in fig.get("_search", search_text(fig.get("name", ""))):
                 continue
             out.append(fig)
         return out
@@ -6294,6 +6364,10 @@ class TikzManagerPanel(QWidget):
     def edit_info(self, *_):
         if not self.current_fig:
             return
+        if self.current_fig.get("_external"):
+            QMessageBox.information(self._editor_dialog, "Kho chỉ đọc",
+                "Bấm Lưu code để tạo bản sao riêng rồi chỉnh thông tin. Kho Drive được giữ nguyên.")
+            return
         dlg = FigureInfoDialog(self, fig=self.current_fig, title="Sửa thông tin hình")
         if dlg.exec() != QDialog.Accepted:
             return
@@ -6437,6 +6511,7 @@ class TikzManagerPanel(QWidget):
             return
         bad = load_bad_figures()
         missing = [f for f in self.library
+                   if not f.get("_external")
                    if not os.path.exists(os.path.join(THUMB_DIR,
                                                    f["id"] + ".png"))]
         if not missing:
@@ -6474,6 +6549,9 @@ class TikzManagerPanel(QWidget):
     def ai_nhan_dang(self):
         """Nhờ AI đoán hình thuộc KHỐI nào, BÀI nào. Kết quả có cache."""
         figs = self.selected_figures()
+        if any(f.get("_external") for f in figs):
+            QMessageBox.information(self, "Kho chỉ đọc", "Lưu bản sao riêng trước khi cập nhật thông tin bằng AI.")
+            return
         if not figs:
             QMessageBox.information(self, "Chưa chọn hình",
                                     "Hãy chọn ít nhất một hình trong bảng.")
@@ -6600,6 +6678,9 @@ class TikzManagerPanel(QWidget):
 
     def delete_figure(self):
         figs = self.selected_figures()
+        if any(f.get("_external") for f in figs):
+            QMessageBox.information(self, "Kho chỉ đọc", "Không xóa hình gốc trong kho Drive. Chỉ chọn hình trong ngân hàng riêng để xóa.")
+            return
         if not figs:
             QMessageBox.information(
                 self, "Xóa hình",
@@ -7669,6 +7750,8 @@ class MainWindow(QMainWindow):
             self.panel_mc.switch_page(index)
         else:
             self.pages.setCurrentIndex(1 if index == 5 else 2)
+            if index == 5:
+                self.panel_tz.reload_external()
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
         sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày"]
@@ -7696,7 +7779,7 @@ class MainWindow(QMainWindow):
                               for name in ("worker", "_docx_reader"))
         tz = self.panel_tz
         candidates.extend(getattr(tz, name, None)
-                          for name in ("render_worker", "thumb_worker", "auto_worker"))
+                          for name in ("render_worker", "thumb_worker", "auto_worker", "library_worker"))
         candidates.extend(getattr(tz, "_old_workers", []))
         candidates.extend(self.findChildren(QThread))
         candidates.extend(list(_RUNNING_THREADS))

@@ -1,3 +1,20 @@
+# Sửa lỗi 0.3.1 — 08/11/2026
+
+- Nguyên nhân lỗi `File ended while scanning use of \pgfkeys@qset`: bộ trích macro
+  cũ chỉ đọc số lớp ngoặc hữu hạn và gom nhiều dòng thành một dòng, làm comment `%`
+  nuốt phần còn lại hoặc cắt ngang định nghĩa `\tikzset`.
+- Đọc ngoặc cân bằng với độ sâu bất kỳ, bảo toàn dòng/comment/thứ tự và không cắt
+  macro dài. Khi render dữ liệu đã nhập cũ, chỉ khôi phục các khai báo hoàn chỉnh
+  từ khối phụ thuộc hỏng; không sửa mã hình gốc.
+- Đọc nền kho MATHTIKZ ở đường dẫn Drive đã chọn, mặc định I:\My Drive\kho-tikz.
+  Nhận đúng schema `hinh`, `ma`, `anh`, `macro-chung.tex`, dùng ảnh có sẵn và tìm
+  theo metadata không dấu. Dữ liệu kho chỉ đọc; sửa/lưu tạo bản sao riêng.
+- Thử với cấu trúc danh mục thực tế 110 mục và một mã nguồn tải từ kho; mã nguồn
+  giữ nguyên. 56 kiểm thử tự động đạt, gồm hồi quy macro, giới hạn đường dẫn,
+  đọc lại mã cập nhật, hủy đọc, tệp thiếu và lưu bản sao riêng.
+
+---
+
 # Cập nhật 0.3.0 — 08/11/2026
 
 - Thiết kế lại toàn bộ khung giao diện và icon SVG/Windows theo hướng xanh hoàng gia,
