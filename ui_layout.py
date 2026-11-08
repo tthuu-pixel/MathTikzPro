@@ -272,7 +272,7 @@ def shell(window,m):
     nav.addWidget(window.panel_mc.lb_provider)
     nav.addWidget(button('Quy tắc bổ sung',window.panel_mc.open_rules,'wand'))
     nav.addWidget(button('Cài đặt & API',window.panel_mc.open_settings,'settings'))
-    footer=QLabel('Mr.Huu · 0.3.2');footer.setObjectName('desc');nav.addWidget(footer)
+    footer=QLabel('Mr.Huu · 0.3.3');footer.setObjectName('desc');nav.addWidget(footer)
     outer.addWidget(sidebar)
     right=QWidget();right_layout=QVBoxLayout(right);right_layout.setContentsMargins(0,0,0,0);right_layout.setSpacing(0)
     top=QWidget();top.setObjectName('topbar');top_layout=QHBoxLayout(top);top_layout.setContentsMargins(28,17,28,17)

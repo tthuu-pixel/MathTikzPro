@@ -1,4 +1,4 @@
-# MathTikzPro 0.3.2 — Mr.Huu
+# MathTikzPro 0.3.3 — Mr.Huu
 
 Ứng dụng Windows 64-bit để chuyển đổi và chuẩn hóa tài liệu Toán.
 Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng kèm bộ TeX.
@@ -41,7 +41,7 @@ Build chỉ cập nhật ảnh xem trước; bấm Lưu vào kho để lưu thay
 
 ## Cài đặt
 
-1. Chạy MathTikzPro-Setup-0.3.2.exe, có thể cài đè bản cũ.
+1. Chạy MathTikzPro-Setup-0.3.3.exe, có thể cài đè bản cũ.
 2. Vào Cài đặt & API, nhập key rồi tải/chọn model của dịch vụ.
 3. Trong Cài đặt & API → Cài đặt biên dịch LaTeX, chọn pdflatex nếu chưa tìm thấy.
    Xem trước cần Poppler hoặc Ghostscript có sẵn trên máy.
@@ -71,7 +71,7 @@ python -m unittest discover -s tests -v
 python mathtikz_pro.py
 ```
 
-61 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
+64 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
 Kiểm thử AI dùng mô phỏng; chất lượng kết quả phụ thuộc model và tài liệu nguồn.
 Word/MathType và render với bộ TeX của máy người dùng cần được thử thực tế.
 

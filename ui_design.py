@@ -2,6 +2,7 @@
 import re
 from functools import lru_cache
 from pathlib import Path
+from image_geometry import thumbnail_image,content_image,fitted_rect
 import os
 from PySide6.QtCore import Qt, QSize, QRectF, Signal
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath, QFont, QFontDatabase, QLinearGradient
@@ -43,13 +44,14 @@ PATHS = {
 }
 
 APP_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-<defs><linearGradient id="b" x2="1" y2="1"><stop stop-color="#2758D0"/><stop offset="1" stop-color="#183DAB"/></linearGradient>
-<linearGradient id="l" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient></defs>
-<rect x="2" y="2" width="124" height="124" rx="29" fill="url(#b)"/>
-<path d="M28 92L64 29L100 92Z" fill="#315EC8" stroke="url(#l)" stroke-width="6" stroke-linejoin="round"/>
-<path d="M38 76H47V92" fill="none" stroke="#FFE484" stroke-width="4" stroke-linejoin="round"/>
-<circle cx="64" cy="29" r="7" fill="#FFE484"/><circle cx="28" cy="92" r="7" fill="#FFFFFF"/><circle cx="100" cy="92" r="7" fill="#FFFFFF"/>
+<defs><linearGradient id="b" x2="1" y2="1"><stop stop-color="#3264DE"/><stop offset="1" stop-color="#163CA7"/></linearGradient></defs>
+<rect x="2" y="2" width="124" height="124" rx="28" fill="url(#b)"/>
+<path d="M34 16H76L100 40V104A9 9 0 0 1 91 113H34A9 9 0 0 1 25 104V25A9 9 0 0 1 34 16Z" fill="#FFFFFF"/>
+<path d="M76 16V32A8 8 0 0 0 84 40H100Z" fill="#FFE076"/>
+<path d="M48 58L36 70L48 82 M78 58L90 70L78 82" fill="none" stroke="#234DB8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M68 53L57 88" fill="none" stroke="#DFAB28" stroke-width="7" stroke-linecap="round"/>
 </svg>'''
+
 
 
 def svg(name, color='#F0F5FF'):
@@ -201,19 +203,25 @@ class FigureCardDelegate(QStyledItemDelegate):
         path.addRoundedRect(rect, 13, 13)
         painter.fillPath(path, QColor('#DCE8FF' if selected else '#F8FAFF'))
         painter.setClipPath(path)
-        image_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() - 135)
+        image_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() - 115)
         painter.fillRect(image_rect, QColor('#FFFFFF'))
+        viewport=image_rect.adjusted(10,49,-10,-9)
         picture = index.data(Qt.DecorationRole)
-        if isinstance(picture, QIcon) and not picture.isNull():
-            pix = picture.pixmap(QSize(560, 400))
-            scaled = pix.scaled(int(image_rect.width()-28), int(image_rect.height()-22), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            painter.drawPixmap(int(image_rect.center().x()-scaled.width()/2), int(image_rect.center().y()-scaled.height()/2), scaled)
+        source_path=index.data(Qt.UserRole+1)
+        prepared=thumbnail_image(source_path) if source_path else None
+        if prepared is not None and not prepared.isNull():
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawImage(fitted_rect(prepared.size(),viewport),prepared,QRectF(prepared.rect()))
+        elif isinstance(picture, QIcon) and not picture.isNull():
+            prepared=content_image(picture.pixmap(QSize(640,640)).toImage())
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawImage(fitted_rect(prepared.size(),viewport),prepared,QRectF(prepared.rect()))
         else:
             pix = raster_svg(svg('geometry', '#7E95AA'), 42)
-            painter.drawPixmap(int(image_rect.center().x()-21), int(image_rect.center().y()-30), pix)
+            painter.drawPixmap(int(viewport.center().x()-21), int(viewport.center().y()-30), pix)
             painter.setPen(QColor('#7B8EA0'))
             painter.setFont(QFont('Segoe UI', 9))
-            painter.drawText(QRectF(image_rect.x(), image_rect.center().y()+16, image_rect.width(), 20), Qt.AlignCenter, 'Chưa có ảnh xem trước')
+            painter.drawText(QRectF(viewport.x(), viewport.center().y()+16, viewport.width(), 20), Qt.AlignCenter, 'Chưa có ảnh xem trước')
         painter.setClipping(False)
         for key,button_rect,label in card_actions(rect):
             painter.setPen(Qt.NoPen);painter.setBrush(QColor('#3158B9'))
@@ -228,7 +236,7 @@ class FigureCardDelegate(QStyledItemDelegate):
         painter.setFont(QFont('Segoe UI', 8))
         tag=str(fig.get('loai') or 'TikZ')
         tag_width=min(rect.width()-28, max(48, painter.fontMetrics().horizontalAdvance(tag)+18))
-        badge=QRectF(rect.x()+14, image_rect.bottom()+57, tag_width, 23)
+        badge=QRectF(rect.x()+14, image_rect.bottom()+51, tag_width, 23)
         painter.setBrush(QColor('#E5EDFF'))
         painter.setPen(Qt.NoPen)
         painter.drawRoundedRect(badge, 5, 5)
@@ -236,9 +244,9 @@ class FigureCardDelegate(QStyledItemDelegate):
         painter.drawText(badge, Qt.AlignCenter, tag)
         painter.setPen(QColor('#6377A1'))
         description=str(fig.get('mo_ta') or fig.get('tu_khoa') or '')
-        painter.drawText(QRectF(rect.x()+14,image_rect.bottom()+91,rect.width()-28,34),Qt.TextWordWrap,description[:85])
+        painter.drawText(QRectF(rect.x()+14,image_rect.bottom()+82,rect.width()-28,25),Qt.TextWordWrap,description[:85])
         if selected:
-            badge=QRectF(rect.right()-114,image_rect.bottom()-35,104,27)
+            badge=QRectF(rect.right()-114,image_rect.bottom()+49,104,27)
             painter.setBrush(QColor('#173E98'));painter.setPen(Qt.NoPen);painter.drawRoundedRect(badge,7,7)
             painter.setPen(QColor('#FFFFFF'));painter.setFont(QFont('Segoe UI',10,QFont.Bold))
             painter.drawPixmap(int(badge.left()+8),int(badge.top()+6),raster_svg(svg('check','#FFFFFF'),15))

@@ -1,3 +1,18 @@
+# Sửa hiển thị ảnh 0.3.3 — 08/11/2026
+
+- Đổi icon chương trình sang tài liệu và dấu mã lệnh; áp dụng cho EXE, bộ cài,
+  cửa sổ và shortcut để phân biệt với icon hình học tam giác.
+- Vẽ ảnh vào hình chữ nhật đích rõ ràng theo tọa độ giao diện, tránh ảnh thu nhỏ
+  và lệch khi Windows dùng mức phóng đại 125%, 150% hoặc 200%.
+- Cắt khoảng trắng/trong suốt chỉ ở bản hiển thị, bảo toàn tỉ lệ và đường nét;
+  không sửa ảnh nguồn hay mã TikZ. Đọc ảnh từ cache gốc thay cho ảnh icon đã thu nhỏ.
+- Chừa hàng riêng cho Xóa / ZIP / Edit; mở rộng vùng ảnh và chuyển nhãn Đã chọn
+  xuống phần thông tin. Bỏ tooltip tên trùng lặp che ảnh.
+- Thêm kiểm tra vị trí và độ lớn ảnh thực vẽ ở bốn mức phóng đại Windows,
+  ảnh nền trắng/trong suốt và ảnh trống. Tổng 64 kiểm thử đạt.
+
+---
+
 # Cập nhật 0.3.2 — 08/11/2026
 
 - Thẻ hình dạng dọc với Xóa / ZIP / Edit, tên, loại và mô tả.

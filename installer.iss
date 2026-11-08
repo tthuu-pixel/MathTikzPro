@@ -1,4 +1,4 @@
-#define AppVersion "0.3.2"
+#define AppVersion "0.3.3"
 #ifndef BuildDir
 #define BuildDir "dist\MathTikzPro"
 #endif
@@ -12,14 +12,14 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..
-OutputBaseFilename=MathTikzPro-Setup-0.3.2
+OutputBaseFilename=MathTikzPro-Setup-0.3.3
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=assets\app.ico
-UninstallDisplayIcon={app}\MathTikzPro.exe
+UninstallDisplayIcon={app}\_internal\assets\app.ico
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{group}\MathTikzPro"; Filename: "{app}\MathTikzPro.exe"
-Name: "{autodesktop}\MathTikzPro"; Filename: "{app}\MathTikzPro.exe"
+Name: "{group}\MathTikzPro"; Filename: "{app}\MathTikzPro.exe"; IconFilename: "{app}\_internal\assets\app.ico"
+Name: "{autodesktop}\MathTikzPro"; Filename: "{app}\MathTikzPro.exe"; IconFilename: "{app}\_internal\assets\app.ico"

@@ -192,7 +192,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_NAME = 'MathTikzPro 0.3.2 — Mr.Huu'
+APP_NAME = 'MathTikzPro 0.3.3 — Mr.Huu'
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -6327,7 +6327,8 @@ class TikzManagerPanel(QWidget):
             thumb = os.path.join(THUMB_DIR, fig["id"] + ".png")
             if os.path.exists(thumb):
                 item.setIcon(QIcon(thumb))
-            item.setToolTip(fig.get("name", ""))
+                item.setData(Qt.UserRole+1,thumb)
+            item.setToolTip(fig.get("name", "") if len(fig.get("name", ""))>65 else "")
             self.grid.addItem(item)
         self.lbl_status.setText(f"• {len(figs)}/{len(self.library)} hình")
 
