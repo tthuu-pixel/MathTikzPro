@@ -1,0 +1,47 @@
+name: Build Windows installer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
+      - run: python -m unittest discover -s tests -v
+      - name: Package application
+        run: python -m PyInstaller --noconfirm --windowed --onedir --name MathTikzPro --collect-all openpyxl --exclude-module pandas --exclude-module scipy --exclude-module numpy --exclude-module matplotlib mathtikz_pro.py
+      - name: Check packaged application
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'build/smoke-packaged.json'
+          $appProcess = Start-Process -FilePath './dist/MathTikzPro/MathTikzPro.exe' -ArgumentList @('--self-test', $report) -PassThru -WindowStyle Hidden
+          if (-not $appProcess.WaitForExit(60000)) { $appProcess.Kill(); throw 'Packaged application startup timed out' }
+          if ($appProcess.ExitCode -ne 0) { throw 'Packaged application returned an error' }
+          $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+          if (-not $result.passed) { throw 'Packaged application self-test failed' }
+      - name: Create installer
+        shell: pwsh
+        run: |
+          $compiler = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler)) { choco install innosetup --no-progress -y }
+          & $compiler '/Odist' installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $installer = Get-Item './dist/MathTikzPro-Setup-0.2.0.exe'
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.2.0.txt' -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MathTikzPro-0.2.0-setup
+          path: |
+            dist/MathTikzPro-Setup-0.2.0.exe
+            dist/SHA256SUMS-0.2.0.txt
+            build/smoke-packaged.json
+          if-no-files-found: error
+
