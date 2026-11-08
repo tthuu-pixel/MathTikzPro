@@ -11,3 +11,6 @@ tikz_config.json
 user_library.json
 progress/
 thumbs/
+diagnostics-data/
+smoke*.json
+smoke*.png

@@ -1,53 +1,76 @@
-# Rà soát ban đầu — 08/11/2026
+# Rà soát 0.2.0 — 08/11/2026
 
-## Đã sửa trong 0.1.0
+Đã rà soát các luồng của bốn tab và các hàm dùng chung. Mã gốc và 0.1.0
+vẫn có trong lịch sử Git để đối chiếu.
 
-- **Cao:** `LatexBeautifyWorker.run` từng chấp nhận đầu ra giảm số câu,
-  hình và lời giải rồi chuyển sang bước tiếp theo. Nay dừng bước đó,
-  giữ kết quả trước đó. Bước viết lời giải cũng phải giữ lời giải có sẵn.
-- **Cao:** `MainWindow.closeEvent` trước đây chỉ chờ mỗi QThread vài giây
-  rồi vẫn thoát, bỏ sót luồng thumbnail và render tự động. Nay gửi yêu cầu
-  dừng, giữ tham chiếu luồng và đợi kết thúc qua bộ hẹn giờ để giao diện
-  không bị khóa trong lúc chờ. Không cưỡng bức hủy luồng.
-- **Vừa:** `save_cfg` ghi trực tiếp vào cấu hình. Nay dùng tệp tạm riêng,
-  đóng tệp và thay thế sau khi ghi hoàn tất. Thư viện đã dùng tệp tạm
-  từ trước; nay thư viện và tiến độ cũng dùng tên tạm riêng để tránh
-  nhiều tác vụ cùng dùng một tên `.tmp`.
-- Bổ sung openpyxl vào danh sách phụ thuộc, hướng dẫn cài đặt và kịch bản
-  tạo bản cài Windows không kèm bộ LaTeX.
+## Các lỗi và điểm bất hợp lý đã điều chỉnh
 
-## Còn cần xử lý hoặc kiểm thử
+| Phần | Điều chỉnh |
+|---|---|
+| Tiến độ ảnh | Theo nội dung/thứ tự ảnh, không chỉ theo số lượng |
+| Tiến độ tệp | Băm nội dung và cấu hình thay vì dung lượng/thời gian làm tròn |
+| Văn bản chỉnh sửa | Băm văn bản đang xử lý; không nối kết quả theo nội dung cũ |
+| Tiến độ hỏng | Kiểm tra tổng số, chỉ số và kết quả trước khi tiếp tục |
+| PDF lớn | Chỉ tuần tự hóa trang sắp gửi, đóng tệp sau tác vụ |
+| Chia tài liệu | Không cắt giữa môi trường, nhóm ngoặc và công thức |
+| AI mất khối | Kiểm tra từng phần và từng bước; giữ kết quả trước bước lỗi |
+| AI bị cắt | Kiểm tra lý do kết thúc của cả ba giao thức |
+| OpenAI | Truyền giới hạn đầu ra phù hợp giao thức; cho sửa token/timeout |
+| Gemini | Không ghép phần thought vào văn bản kết quả |
+| Địa chỉ API | Không lặp /v1 hoặc /v1beta; kiểm tra URL và HTTPS |
+| Danh sách model | Lấy từ dịch vụ thay cho tên ghi cứng; vẫn cho nhập thủ công |
+| API key | Mã hóa DPAPI khi lưu trên Windows; vẫn đọc cấu hình cũ |
+| Vòng xoay key | Tách trạng thái theo dịch vụ và địa chỉ máy chủ |
+| Giao diện chờ AI | Gọi mạng ở nền, có tiến độ và hủy, không khóa giao diện |
+| QThread | Giữ tham chiếu tới finished, kể cả luồng thuộc hộp thoại |
+| Dừng | Kiểm tra hủy khi chờ và giữa các phần |
+| Word đang mở | Không dùng/ẩn cửa sổ Word của người dùng; tạo phiên riêng |
+| Word treo COM | Tiến trình phụ có thời hạn cho toàn bộ quá trình xuất PDF |
+| Word lỗi/hủy | Thu hồi tiến trình và phiên Word sở hữu, dọn bản sao/tệp tạm |
+| Hình Word | Đánh dấu vị trí và báo rõ nội dung chưa trích được |
+| Công thức OMML | Bọc cơ số nhiều hạng trước số mũ/chỉ số; eqArr dùng gathered |
+| Lọc AI | Chuỗi false không còn thành true; từ chối nhãn thiếu/sai/trùng |
+| Câu gốc | Bộ lọc dùng bản sao, không ghi nhãn AI vào câu đã nạp |
+| Thiếu Excel | Vẫn lọc cơ bản, tên nguồn và từ khóa thủ công |
+| Lọc lớp | Không đưa câu chưa rõ lớp vào lớp đã chọn |
+| Tắt sắp xếp | Giữ thứ tự nguồn, không đảo thành khó→dễ |
+| Parser TeX | Bỏ qua comment/verbatim; chỉ nhập khối TikZ hoàn chỉnh |
+| Render đến chậm | Gắn ID và mã gốc, không ghi ảnh vào hình khác đang chọn |
+| Render hàng loạt | Trang được xếp theo số; nạp đúng trường deps |
+| Lỗi môi trường | Không lưu mọi hình thành lỗi cố định khi công cụ gặp vấn đề |
+| Công cụ ảnh | Không gọi nhầm convert.exe của Windows; báo lỗi công cụ rõ hơn |
+| Tìm công cụ | Thêm thư mục phổ biến và đường dẫn công cụ do người dùng nhập |
+| Tệp render | Quản lý và dọn các thư mục do ứng dụng tạo |
+| Tìm hình AI | Cập nhật cả bảng/lưới, đầy đủ cột, đúng thứ tự kết quả |
+| Nhận dạng lớp/bài | Chuẩn hóa Lớp 9, xác nhận mã bài theo danh mục |
+| Dữ liệu hỏng | Báo lỗi và giữ tệp cũ thay vì âm thầm nhận danh sách rỗng |
+| Xuất tệp | Ghi tệp tạm rồi thay thế, tránh hỏng kết quả cũ khi lỗi |
+| Chuẩn hóa riêng | Không kèm yêu cầu vẽ hình nếu chưa chọn bước vẽ hình |
+| Kiểm tra kết quả | Có nút so sánh mã gốc/kết quả trong trang Làm đẹp LaTeX |
 
-- **Cao:** Đếm khối không phát hiện trường hợp AI sửa dữ kiện, làm thiếu
-  đoạn văn trong cùng một câu hoặc thay một hình bằng hình khác. Cần
-  kiểm tra nội dung theo từng câu và cho người dùng so sánh thay đổi.
-- **Vừa:** `_call_openai` chưa đưa `max_output_tokens` trong cấu hình
-  vào yêu cầu gửi đi và chưa từ chối đầu ra có `finish_reason=length`.
-  Cần xác nhận tham số phù hợp với từng model và dịch vụ tương thích.
-- **Vừa:** `split_text_chunks` cắt theo dòng, có thể chia giữa một câu,
-  lời giải hoặc môi trường TikZ. Cần chia theo cấu trúc LaTeX và kiểm thử
-  tài liệu dài trước khi thay đổi cách chia.
-- **Vừa:** `file_task_key` dựa trên đường dẫn, dung lượng và thời gian
-  sửa làm tròn giây; không bao gồm cấu hình hay quy tắc chuẩn hóa.
-  Thay đổi quy tắc rồi tiếp tục tiến độ có thể ghép kết quả khác quy tắc.
-- **Vừa:** API key hiện lưu dạng văn bản trong config.json. Kho riêng tư
-  không thay thế bảo vệ key trên máy; bản này không tải cấu hình lên repo.
-- **Vừa:** Hàm biên dịch tạo thư mục tạm nhưng chưa có vòng đời dọn dẹp
-  đầy đủ sau khi ảnh xem trước không còn được dùng.
-- **Vừa:** Chức năng PDF chia toàn bộ trang thành bytes và giữ trong RAM;
-  cần thử tài liệu nhiều trang và ảnh nặng.
-- **Vừa:** Bộ lọc tùy chỉnh phụ thuộc boloccauhoi.xlsx chưa được cung cấp.
-  Chưa tạo dữ liệu thay thế để tránh thay đổi tiêu chí của người dùng.
-- Danh sách model, hạn mức và hỗ trợ PDF của từng nhà cung cấp cần kiểm tra
-  với tài khoản thực tế; chưa xác nhận mọi model ghi sẵn đều sử dụng được.
-- Hộp thoại quét, tạo hình AI và luồng chuyển Word cần kiểm thử thêm khi
-  hủy, đóng hộp thoại và gặp lỗi mạng.
+## Kiểm chứng và giới hạn
 
-## Xác minh
+- **35 kiểm thử tự động đạt**, không dùng key thật hoặc phát sinh lượt AI có phí.
+- Đã kiểm tra tạo bốn tab, cài đặt, lưu/đọc key mã hóa, phản hồi giao diện khi
+  gọi AI, render đến chậm, bảng/lưới tìm kiếm và đóng cửa sổ có luồng chạy.
+- Thử gọi bộ TeX Live trên máy bị Windows trả **lỗi hệ thống 623** lúc khởi
+  chạy pdflatex. **Chưa xác nhận render thực tế thành công**. Nhánh lỗi/dọn
+  tệp tạm đã được kiểm tra; không tự thay bộ LaTeX trên máy.
+- Chưa xuất thật qua Microsoft Word/MathType hoặc gọi trực tiếp các nhà cung
+  cấp AI bằng tài khoản có phí. Timeout/hủy Word đã được kiểm thử mô phỏng.
+- AI có thể sửa sai dữ kiện dù đủ số khối. So sánh thay đổi hỗ trợ kiểm tra,
+  không thay thế việc đọc lại nội dung toán.
+- boloccauhoi.xlsx chưa được cung cấp, chưa kiểm tra các quy tắc riêng trong đó.
+- Một yêu cầu HTTP đang gửi có thể tiếp tục tới khi phản hồi/timeout sau khi
+  bấm Dừng; ứng dụng giữ luồng an toàn và không dùng kết quả sau khi hủy.
+- Không tự xóa dữ liệu hỏng, đổi model đã cấu hình hoặc cài thêm bộ LaTeX.
 
-- 5 kiểm thử hồi quy: lưu thất bại giữ tệp cũ, dọn tệp tạm khi lỗi thay
-  thế, chặn mất câu, chặn mất lời giải, chấp nhận kết quả giữ đủ khối.
-- Đã tạo cửa sổ đủ 4 tab với thư mục dữ liệu thử riêng; kiểm tra đóng
-  cửa sổ phải chờ QThread đang chạy kết thúc.
-- Chưa gọi API có tính phí, chưa kiểm thử toàn bộ Word/MathType và chưa
-  coi đây là bản đã sẵn sàng sử dụng rộng rãi.
+## Tài liệu giao thức đối chiếu
+
+- [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+- [OpenAI model list](https://developers.openai.com/api/reference/resources/models/methods/list)
+- [Claude stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons)
+- [Claude model list](https://platform.claude.com/docs/en/api/models/list)
+- [Gemini generation API](https://ai.google.dev/api/generate-content)
+- [DeepSeek vision](https://api-docs.deepseek.com/guides/vision/)
+

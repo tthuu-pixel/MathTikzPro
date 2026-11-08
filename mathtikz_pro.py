@@ -29,6 +29,8 @@ Chạy:  python mathtikz_pro.py
 """
 
 import base64
+from app_core import (mask_tex_comments, structured_chunks, fingerprint,
+                      natural_page_key, parse_boolean, protect_keys)
 import hashlib
 import io
 import json
@@ -67,7 +69,7 @@ def _fatal_msgbox(title, msg):
 
 try:
     from PySide6.QtCore import (Qt, QThread, Signal, QSize, QTimer,
-                                QRegularExpression)
+                                QRegularExpression, QEventLoop)
     from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QKeySequence,
                                QPalette, QPixmap, QShortcut, QSyntaxHighlighter,
                                QTextCharFormat, QGuiApplication)
@@ -106,7 +108,71 @@ except ImportError:
     _pydocx = None
 
 
-APP_NAME = "MathTikzPro — Mr.Huu"
+# Keep workers alive through QThread.finished, including workers owned by dialogs.
+_RUNNING_THREADS = set()
+
+
+class ManagedThread(QThread):
+    def start(self, *args, **kwargs):
+        _RUNNING_THREADS.add(self)
+        self.finished.connect(self._release_reference)
+        try:
+            super().start(*args, **kwargs)
+        except BaseException:
+            _RUNNING_THREADS.discard(self)
+            raise
+
+    def _release_reference(self):
+        _RUNNING_THREADS.discard(self)
+
+
+class BackgroundCall(ManagedThread):
+    status = Signal(str)
+
+    def __init__(self, operation):
+        super().__init__()
+        self.operation = operation
+        self.cancelled = threading.Event()
+        self.value = None
+        self.error = None
+
+    def request_stop(self):
+        self.cancelled.set()
+
+    def run(self):
+        try:
+            self.value = self.operation(self.cancelled.is_set, self.status.emit)
+        except BaseException as exc:
+            self.error = exc
+
+
+def gui_background_call(operation):
+    """Run network work outside the GUI; retain a cancelled request until it exits."""
+    dialog = QProgressDialog("Đang liên hệ AI...", "Dừng", 0, 0,
+                             QApplication.activeModalWidget() or QApplication.activeWindow())
+    dialog.setWindowModality(Qt.ApplicationModal)
+    dialog.setMinimumDuration(0)
+    worker = BackgroundCall(operation)
+    loop = QEventLoop()
+    worker.status.connect(dialog.setLabelText)
+    worker.finished.connect(loop.quit)
+    dialog.canceled.connect(worker.request_stop)
+    dialog.canceled.connect(loop.quit)
+    dialog.show()
+    worker.start()
+    if worker.isRunning():
+        loop.exec()
+    dialog.canceled.disconnect()
+    dialog.close()
+    dialog.deleteLater()
+    if worker.cancelled.is_set():
+        raise StopRequested("Đã dừng theo yêu cầu.")
+    if worker.error is not None:
+        raise worker.error
+    return worker.value
+
+
+APP_NAME = "MathTikzPro 0.2.0 — Mr.Huu"
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -190,50 +256,42 @@ def migrate_old_data():
 
 
 # Các nhà cung cấp API được hỗ trợ
-PROVIDERS = {
-    "gemini": {
-        "name": "Gemini (Google)",
-        "base_url": "https://generativelanguage.googleapis.com",
-        "models": ["gemini-3.5-flash", "gemini-3.1-flash-lite-preview",
-                   "gemini-3.1-flash-preview", "gemini-3.1-pro-preview",
-                   "gemini-2.5-flash", "gemini-2.5-flash-lite"],
-        "key_hint": ('Lấy key miễn phí tại: <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a>. '
-                     'Bản <b>flash</b>/<b>flash-lite</b> có hạn mức miễn phí; '
-                     'bản <b>pro</b> (gemini-3.1-pro-preview) KHÔNG có tier miễn '
-                     'phí — key free sẽ báo lỗi, cần tài khoản bật thanh toán.'),
-    },
-    "anthropic": {
-        "name": "Claude (Anthropic)",
-        "base_url": "https://api.anthropic.com",
-        "models": ["claude-sonnet-5", "claude-opus-5",
-                   "claude-haiku-4-5-20251001", "claude-sonnet-4-6",
-                   "claude-opus-4-8"],
-        "key_hint": ('Lấy key tại: <a href="https://console.anthropic.com/">console.anthropic.com</a> (mục API Keys). '
-                     'Base URL mặc định là máy chủ chính thức của Anthropic — '
-                     'có thể sửa để dùng dịch vụ tương thích Anthropic khác '
-                     '(ví dụ DeepSeek: https://api.deepseek.com/anthropic).'),
-    },
-    "openai": {
-        "name": "ChatGPT (OpenAI)",
-        "base_url": "https://api.openai.com",
-        "models": ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-                   "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"],
-        "key_hint": ('Lấy key tại: <a href="https://platform.openai.com/api-keys">platform.openai.com/api-keys</a>. '
-                     'Base URL mặc định là máy chủ chính thức của OpenAI — '
-                     'có thể sửa để dùng dịch vụ tương thích OpenAI khác.'),
-    },
-    "deepseek": {
-        "name": "DeepSeek",
-        "base_url": "https://api.deepseek.com",
-        "models": ["deepseek-v4-flash", "deepseek-v4-pro"],
-        "key_hint": ('Lấy key tại: <a href="https://platform.deepseek.com/">platform.deepseek.com</a>. '
-                     'Base URL này dùng <b>định dạng OpenAI</b>. Nếu muốn dùng '
-                     '<b>định dạng Anthropic</b>, hãy chọn nhà cung cấp '
-                     '"Claude (Anthropic)" và sửa Base URL thành '
-                     'https://api.deepseek.com/anthropic (model vẫn là '
-                     'deepseek-v4-flash / deepseek-v4-pro).'),
-    },
-}
+PROVIDERS = {'gemini': {'name': 'Gemini (Google)',
+            'base_url': 'https://generativelanguage.googleapis.com',
+            'models': [''],
+            'key_hint': 'Lấy key tại <a href="https://aistudio.google.com/apikey">Google AI '
+                        'Studio</a>. Nhập key rồi tải danh sách model khả dụng. Hạn mức và chi phí '
+                        'phụ thuộc tài khoản và model.'},
+ 'anthropic': {'name': 'Claude (Anthropic)',
+               'base_url': 'https://api.anthropic.com',
+               'models': [''],
+               'key_hint': 'Lấy key tại: <a '
+                           'href="https://console.anthropic.com/">console.anthropic.com</a> (mục '
+                           'API Keys). Base URL mặc định là máy chủ chính thức của Anthropic — có '
+                           'thể sửa để dùng dịch vụ tương thích Anthropic khác (ví dụ DeepSeek: '
+                           'https://api.deepseek.com/anthropic).<br>Nhập key rồi bấm <b>Tải model '
+                           'khả dụng</b> hoặc nhập đúng tên model của dịch vụ. Quyền truy cập và '
+                           'hạn mức phụ thuộc tài khoản.'},
+ 'openai': {'name': 'ChatGPT (OpenAI)',
+            'base_url': 'https://api.openai.com',
+            'models': [''],
+            'key_hint': 'Lấy key tại: <a '
+                        'href="https://platform.openai.com/api-keys">platform.openai.com/api-keys</a>. '
+                        'Base URL mặc định là máy chủ chính thức của OpenAI — có thể sửa để dùng '
+                        'dịch vụ tương thích OpenAI khác.<br>Nhập key rồi bấm <b>Tải model khả '
+                        'dụng</b> hoặc nhập đúng tên model của dịch vụ. Quyền truy cập và hạn mức '
+                        'phụ thuộc tài khoản.'},
+ 'deepseek': {'name': 'DeepSeek',
+              'base_url': 'https://api.deepseek.com',
+              'models': [''],
+              'key_hint': 'Lấy key tại: <a '
+                          'href="https://platform.deepseek.com/">platform.deepseek.com</a>. Base '
+                          'URL này dùng <b>định dạng OpenAI</b>. Nếu muốn dùng <b>định dạng '
+                          'Anthropic</b>, hãy chọn nhà cung cấp "Claude (Anthropic)" và sửa Base '
+                          'URL thành https://api.deepseek.com/anthropic (model vẫn là '
+                          'deepseek-v4-flash / deepseek-v4-pro).<br>Nhập key rồi bấm <b>Tải model '
+                          'khả dụng</b> hoặc nhập đúng tên model của dịch vụ. Quyền truy cập và '
+                          'hạn mức phụ thuộc tài khoản.'}}
 
 MAX_KEYS = 10
 
@@ -262,8 +320,12 @@ def _norm_keys(value):
     if isinstance(value, str):
         value = [value]
     out = []
+    if not isinstance(value, (list, tuple)):
+        return []
     for k in (value or []):
-        k = (k or "").strip()
+        if not isinstance(k, str):
+            continue
+        k = k.strip()
         if k and k not in out:
             out.append(k)
     return out[:MAX_KEYS]
@@ -275,8 +337,14 @@ def load_cfg():
     try:
         with open(CFG_FILE, "r", encoding="utf-8") as f:
             saved = json.load(f)
-    except Exception:
+    except FileNotFoundError:
         saved = {}
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Không đọc được cấu hình {CFG_FILE}. Tệp được giữ nguyên: {exc}") from exc
+    if not isinstance(saved, dict):
+        raise ValueError(f"Cấu hình {CFG_FILE} phải là một đối tượng JSON.")
+    if "providers" in saved and not isinstance(saved["providers"], dict):
+        raise ValueError("Danh sách nhà cung cấp trong cấu hình không hợp lệ.")
     # Di trú config bản rất cũ (chỉ có api_key/model của Gemini ở gốc)
     if "providers" not in saved and saved.get("api_key"):
         cfg["providers"]["gemini"]["api_keys"] = _norm_keys(saved["api_key"])
@@ -289,6 +357,13 @@ def load_cfg():
                     continue
                 pv = dict(pv)
                 # Di trú bản một-key sang danh sách nhiều key
+                protected = pv.pop("api_keys_protected", None)
+                if protected:
+                    try:
+                        pv["api_keys"] = protect_keys(protected, decrypt=True)
+                    except Exception as exc:
+                        raise ValueError("Không giải mã được API key trên tài khoản Windows này. "
+                                         "Cấu hình gốc được giữ nguyên.") from exc
                 keys = pv.pop("api_keys", None)
                 one = pv.pop("api_key", None)
                 merged = _norm_keys(keys) or _norm_keys(one)
@@ -298,7 +373,10 @@ def load_cfg():
             cfg[k] = v
     # Di trú: đưa base URL / model của bản cũ về mặc định chính thức
     for pid, pv in cfg["providers"].items():
-        base = (pv.get("base_url") or "").strip()
+        for field in ("base_url", "model"):
+            if not isinstance(pv.get(field), str) or not pv[field].strip():
+                pv[field] = PROVIDERS[pid][field] if field == "base_url" else PROVIDERS[pid]["models"][0]
+        base = pv["base_url"].strip()
         if "nghimmo" in base:
             pv["base_url"] = PROVIDERS[pid]["base_url"]
         mdl = (pv.get("model") or "").strip()
@@ -308,6 +386,20 @@ def load_cfg():
                            else PROVIDERS[pid]["models"][0])
     if cfg.get("provider") not in PROVIDERS:
         cfg["provider"] = "gemini"
+    for field, lo, hi in (("temperature", 0, 2), ("max_output_tokens", 256, 131072),
+                          ("timeout", 5, 600), ("retries", 1, 10),
+                          ("wait_between_pages", 0, 120), ("chunk_chars", 500, 100000),
+                          ("word_pdf_timeout", 10, 600)):
+        try:
+            number = float(cfg[field])
+            if not lo <= number <= hi:
+                raise ValueError()
+            cfg[field] = number if field in ("temperature", "wait_between_pages") else int(number)
+        except (TypeError, ValueError):
+            cfg[field] = DEFAULT_CFG[field]
+    if not isinstance(cfg.get("custom_rules"), list):
+        cfg["custom_rules"] = []
+    cfg["custom_rules"] = [rule for rule in cfg["custom_rules"] if isinstance(rule, dict)]
     return cfg
 
 
@@ -325,6 +417,52 @@ def active_provider(cfg):
 def provider_keys(cfg):
     """Danh sách key hợp lệ của nhà cung cấp đang chọn."""
     return active_provider(cfg)[1]["api_keys"]
+
+
+def validate_api_base(base):
+    from urllib.parse import urlparse
+    parsed = urlparse(base)
+    local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ApiError("Địa chỉ API không hợp lệ; không đặt key hoặc tham số trong địa chỉ.")
+    if parsed.scheme != "https" and not (local and parsed.scheme == "http"):
+        raise ApiError("Địa chỉ API cần dùng HTTPS; HTTP chỉ dùng cho máy cục bộ.")
+
+
+def available_models(pid, provider):
+    base = provider["base_url"].rstrip("/")
+    validate_api_base(base)
+    keys = _norm_keys(provider.get("api_keys"))
+    if not keys:
+        raise ApiError("Nhập API key trước khi tải danh sách model.")
+    if requests is None:
+        raise ApiError("Thiếu thư viện requests.")
+    if pid == "gemini":
+        url = base + ("/models" if base.endswith("/v1beta") else "/v1beta/models")
+        headers = {"x-goog-api-key": keys[0]}
+        params = {"pageSize": 1000}
+    else:
+        url = base + ("/models" if base.endswith("/v1") else "/v1/models")
+        headers = ({"x-api-key": keys[0], "anthropic-version": "2023-06-01"}
+                   if pid == "anthropic" else {"Authorization": "Bearer " + keys[0]})
+        params = {"limit": 1000} if pid == "anthropic" else {}
+    response = requests.get(url, headers=headers, params=params, timeout=(10, 45))
+    if response.status_code != 200:
+        raise ApiError(f"Không tải được danh sách model (HTTP {response.status_code}). Có thể nhập tên model trực tiếp.")
+    payload = response.json()
+    rows = payload.get("models" if pid == "gemini" else "data", [])
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if pid == "gemini" and "generateContent" not in row.get("supportedGenerationMethods", []):
+            continue
+        name = row.get("name" if pid == "gemini" else "id")
+        if isinstance(name, str):
+            result.append(name.removeprefix("models/"))
+    if not result:
+        raise ApiError("Máy chủ không trả model khả dụng. Có thể nhập tên model trực tiếp.")
+    return list(dict.fromkeys(result))
 
 
 def atomic_save_json(path, data, indent=2):
@@ -345,7 +483,13 @@ def atomic_save_json(path, data, indent=2):
 
 def save_cfg(cfg):
     ensure_dirs()
-    atomic_save_json(CFG_FILE, cfg)
+    stored = json.loads(json.dumps(cfg))
+    if os.name == "nt":
+        for provider in stored.get("providers", {}).values():
+            keys = _norm_keys(provider.pop("api_keys", []))
+            provider.pop("api_key", None)
+            provider["api_keys_protected"] = protect_keys(keys) if keys else ""
+    atomic_save_json(CFG_FILE, stored)
 
 
 # ============================================================================
@@ -1158,8 +1302,9 @@ def _friendly_429(provider_name, raw_msg):
 
 
 def _call_gemini(pcfg, cfg, system_prompt, parts, timeout):
-    url = (pcfg["base_url"].rstrip("/")
-           + f"/v1beta/models/{pcfg['model']}:generateContent")
+    base = pcfg["base_url"].rstrip("/")
+    model = pcfg['model'].removeprefix("models/")
+    url = base + ("" if base.endswith("/v1beta") else "/v1beta") + f"/models/{model}:generateContent"
     g_parts = []
     for p in parts:
         if p["kind"] == "pdf":
@@ -1188,8 +1333,11 @@ def _call_gemini(pcfg, cfg, system_prompt, parts, timeout):
             raise ApiError("API không trả kết quả. "
                            f"promptFeedback: {data.get('promptFeedback', {})}")
         cand = cands[0]
+        reason = cand.get("finishReason")
+        if reason and reason != "STOP":
+            raise ApiError(f"Gemini chưa hoàn tất kết quả ({reason}). Hãy chia tài liệu nhỏ hơn hoặc tăng giới hạn đầu ra.")
         pp = (cand.get("content") or {}).get("parts") or []
-        text = "".join(x.get("text", "") for x in pp)
+        text = "".join(x.get("text", "") for x in pp if not x.get("thought"))
         if not text.strip():
             raise ApiError("API trả kết quả rỗng "
                            f"(finishReason={cand.get('finishReason')}).")
@@ -1217,7 +1365,8 @@ def _call_gemini(pcfg, cfg, system_prompt, parts, timeout):
 
 
 def _call_anthropic(pcfg, cfg, system_prompt, parts, timeout):
-    url = pcfg["base_url"].rstrip("/") + "/v1/messages"
+    base = pcfg["base_url"].rstrip("/")
+    url = base + ("/messages" if base.endswith("/v1") else "/v1/messages")
     content = []
     for p in parts:
         if p["kind"] == "pdf":
@@ -1245,6 +1394,9 @@ def _call_anthropic(pcfg, cfg, system_prompt, parts, timeout):
                                   "Content-Type": "application/json"})
     if resp.status_code == 200:
         data = resp.json()
+        reason = data.get("stop_reason")
+        if reason and reason not in ("end_turn", "stop_sequence"):
+            raise ApiError(f"Claude chưa hoàn tất kết quả ({reason}). Hãy chia tài liệu nhỏ hơn hoặc tăng giới hạn đầu ra.")
         text = "".join(b.get("text", "") for b in data.get("content", [])
                        if b.get("type") == "text")
         if not text.strip():
@@ -1308,6 +1460,17 @@ def _call_openai(pcfg, cfg, system_prompt, parts, timeout):
             {"role": "user", "content": content},
         ],
     }
+    from urllib.parse import urlparse
+    host = (urlparse(base).hostname or "").lower()
+    if host == "api.deepseek.com":
+        if any(p["kind"] == "pdf" for p in parts):
+            raise ApiError("Chế độ DeepSeek này chưa gửi PDF trực tiếp. Dùng ảnh với model hỗ trợ thị giác hoặc chọn nhà cung cấp nhận PDF.")
+        if pcfg["model"] in ("deepseek-v4-flash", "deepseek-v4-pro") and any(p["kind"] == "image" for p in parts):
+            raise ApiError("Model DeepSeek đang chọn chỉ nhận văn bản. Tải danh sách model và chọn model hỗ trợ ảnh.")
+    budget = int(cfg.get("max_output_tokens", 65536))
+    body["max_completion_tokens" if host == "api.openai.com" else "max_tokens"] = budget
+    if host == "api.openai.com" and pcfg["model"].startswith(("gpt-5", "gpt-6", "o1", "o3", "o4")):
+        body.pop("temperature", None)
     resp = requests.post(url, json=body, timeout=timeout,
                          headers={"Authorization": "Bearer " + pcfg["api_key"],
                                   "Content-Type": "application/json"})
@@ -1316,7 +1479,12 @@ def _call_openai(pcfg, cfg, system_prompt, parts, timeout):
         choices = data.get("choices") or []
         if not choices:
             raise ApiError("API không trả kết quả.")
+        reason = choices[0].get("finish_reason")
+        if reason and reason != "stop":
+            raise ApiError(f"{pname} chưa hoàn tất kết quả ({reason}). Hãy chia tài liệu nhỏ hơn hoặc tăng giới hạn đầu ra.")
         text = (choices[0].get("message") or {}).get("content") or ""
+        if not isinstance(text, str):
+            raise ApiError("API trả nội dung không phải văn bản.")
         if not text.strip():
             raise ApiError("API trả kết quả rỗng "
                            f"(finish_reason={choices[0].get('finish_reason')}).")
@@ -1354,10 +1522,20 @@ def ai_generate(cfg, system_prompt, parts, stop_check=None, status_cb=None):
     """Gọi nhà cung cấp API đang chọn.
     Nếu có nhiều key: key nào chạm giới hạn (429) thì chuyển NGAY sang key
     khác còn rảnh; key bị từ chối (401/403) thì loại khỏi phiên làm việc."""
+    app = QApplication.instance()
+    if app is not None and QThread.currentThread() == app.thread():
+        return gui_background_call(lambda cancelled, status: ai_generate(
+            cfg, system_prompt, parts,
+            stop_check=lambda: cancelled() or bool(stop_check and stop_check()),
+            status_cb=status))
     if requests is None:
         raise ApiError("Thiếu thư viện requests. Chạy: pip install requests")
     pid, pcfg = active_provider(cfg)
+    validate_api_base(pcfg["base_url"])
+    if not str(pcfg.get("model", "")).strip():
+        raise ApiError("Chưa chọn model. Vào Cài đặt & API, tải danh sách model khả dụng hoặc nhập tên model.")
     pname = PROVIDERS[pid]["name"]
+    scope = pid + ":" + pcfg.get("base_url", "")
     keys = pcfg["api_keys"]
     if not keys:
         raise ApiError(f"Chưa nhập API key cho {pname}. "
@@ -1374,18 +1552,18 @@ def ai_generate(cfg, system_prompt, parts, stop_check=None, status_cb=None):
     while attempt < max_attempts:
         if stop_check and stop_check():
             raise StopRequested()
-        alive = [k for k in keys if not _key_state(pid, k)["dead"]]
+        alive = [k for k in keys if not _key_state(scope, k)["dead"]]
         if not alive:
             details = "\n".join(
-                f"• Key #{keys.index(k) + 1}: {_key_state(pid, k)['err'][:150]}"
+                f"• Key #{keys.index(k) + 1}: {_key_state(scope, k)['err'][:150]}"
                 for k in keys)
             raise ApiError(
                 f"Tất cả {nkeys} key của {pname} đều bị từ chối:\n{details}\n\n"
                 "Hãy kiểm tra lại key trong 'Cài đặt' (nút 🔌 Kiểm tra kết nối).")
         # ưu tiên key rảnh sớm nhất
-        alive.sort(key=lambda k: _key_state(pid, k)["cool_until"])
+        alive.sort(key=lambda k: _key_state(scope, k)["cool_until"])
         key = alive[0]
-        st = _key_state(pid, key)
+        st = _key_state(scope, key)
         idx = keys.index(key) + 1
         now = time.time()
         if st["cool_until"] > now:
@@ -1404,25 +1582,20 @@ def ai_generate(cfg, system_prompt, parts, stop_check=None, status_cb=None):
         kcfg = dict(pcfg)
         kcfg["api_key"] = key
         try:
-            return call(kcfg, cfg, system_prompt, parts, timeout)
+            result = call(kcfg, cfg, system_prompt, parts, (10, timeout))
+            if stop_check and stop_check():
+                raise StopRequested("Đã dừng theo yêu cầu.")
+            if not isinstance(result, str) or not result.strip():
+                raise ApiError("API trả kết quả rỗng.")
+            return result
         except ModelError as e:
-            # Lỗi do model — mọi key đều sẽ lỗi như nhau, dừng ngay và báo rõ.
-            raise ApiError(
-                f"{e}\n\nĐây là lỗi do MODEL, KHÔNG phải do API key "
-                f"(key vẫn dùng được với model khác). Cách khắc phục:\n"
-                f"• Vào ⚙ Cài đặt & API, đổi Model sang bản khác — ví dụ "
-                f"gemini-3.5-flash hoặc gemini-2.5-flash (các bản flash có "
-                f"hạn mức miễn phí).\n"
-                f"• Bản 'pro' thường cần tài khoản đã bật thanh toán; key miễn "
-                f"phí không dùng được bản pro.\n"
-                f"• Kiểm tra tên model có đúng không (một số bản cần đuôi "
-                f"'-preview').")
+            raise ApiError(f"{e}\n\nKiểm tra model, địa chỉ API và quyền truy cập của tài khoản đang chọn.") from e
         except AuthError as e:
             st["dead"] = True
             st["err"] = str(e)
             last_err = f"Key #{idx}: {e}"
             if status_cb:
-                other = len([k for k in keys if not _key_state(pid, k)["dead"]])
+                other = len([k for k in keys if not _key_state(scope, k)["dead"]])
                 status_cb(f"Key #{idx} bị từ chối quyền. "
                           + (f"Chuyển sang key khác ({other} key còn lại)..."
                              if other else "Không còn key nào khác."))
@@ -1433,8 +1606,8 @@ def ai_generate(cfg, system_prompt, parts, stop_check=None, status_cb=None):
             st["cool_until"] = time.time() + wait
             st["err"] = str(e)
             last_err = f"Key #{idx}: {e}"
-            free = [k for k in keys if not _key_state(pid, k)["dead"]
-                    and _key_state(pid, k)["cool_until"] <= time.time()]
+            free = [k for k in keys if not _key_state(scope, k)["dead"]
+                    and _key_state(scope, k)["cool_until"] <= time.time()]
             if status_cb:
                 if free:
                     status_cb(f"Key #{idx} chạm giới hạn — chuyển ngay sang "
@@ -1449,7 +1622,10 @@ def ai_generate(cfg, system_prompt, parts, stop_check=None, status_cb=None):
             if status_cb:
                 status_cb(f"Lỗi mạng, chờ {wait}s rồi thử lại "
                           f"(lần {attempt}/{max_attempts})...")
-            _sleep_interruptible(wait, stop_check)
+            if attempt < max_attempts:
+                _sleep_interruptible(wait, stop_check)
+        except ValueError as e:
+            raise ApiError("Máy chủ trả dữ liệu không phải JSON hợp lệ.") from e
 
     hint = ""
     low = last_err.lower()
@@ -1563,16 +1739,16 @@ def omml_to_latex(el):  # noqa: C901
     if tag == _m("sSup"):
         base = _omml_e(el)
         sup = _omml_e(el, "sup")
-        return base + "^" + _brace(sup)
+        return _brace(base) + "^" + _brace(sup)
     if tag == _m("sSub"):
         base = _omml_e(el)
         sub = _omml_e(el, "sub")
-        return base + "_" + _brace(sub)
+        return _brace(base) + "_" + _brace(sub)
     if tag == _m("sSubSup"):
         base = _omml_e(el)
         sub = _omml_e(el, "sub")
         sup = _omml_e(el, "sup")
-        return base + "_" + _brace(sub) + "^" + _brace(sup)
+        return _brace(base) + "_" + _brace(sub) + "^" + _brace(sup)
     if tag == _m("sPre"):
         base = _omml_e(el)
         sub = _omml_e(el, "sub")
@@ -1678,7 +1854,7 @@ def omml_to_latex(el):  # noqa: C901
         return r"\begin{matrix}" + r" \\ ".join(rows) + r"\end{matrix}"
     if tag == _m("eqArr"):  # hệ nhiều dòng
         rows = [omml_to_latex(c).strip() for c in el.findall(_m("e"))]
-        return r" \\ ".join(rows)
+        return r"\begin{gathered}" + r" \\ ".join(rows) + r"\end{gathered}"
     if tag in (_m("box"), _m("borderBox"), _m("phant"), _m("e"),
                _m("num"), _m("den"), _m("sub"), _m("sup"), _m("lim"),
                _m("deg"), _m("fName")):
@@ -1730,111 +1906,59 @@ class WordToPdfError(Exception):
 
 
 def convert_docx_to_pdf(path, cfg, status_cb=None, stop_check=None):
-    """Windows có Word: mở Word NGẦM (không hiện cửa sổ, KHÔNG hộp thoại nào),
-    xuất .docx ra PDF bằng ExportAsFixedFormat, trả về đường dẫn PDF tạm.
-
-    PDF giữ nguyên cả công thức lẫn hình vẽ, nên đưa vào luồng PDF→LaTeX thì AI
-    đọc được cả hình và vẽ lại bằng TikZ. KHÔNG đụng file gốc.
-    Trả về pdf_path. Ném WordToPdfError nếu không làm được."""
+    """Export a copied document in an isolated, cancellable Word process."""
     if os.name != "nt":
         raise WordToPdfError("Chuyển Word→PDF cần Windows có Microsoft Word.")
+    if stop_check and stop_check():
+        raise StopRequested("Đã dừng xuất Word.")
+    import importlib.util
+    from word_bridge import terminate_owned_word
+    if importlib.util.find_spec("win32com") is None:
+        raise WordToPdfError("Thiếu pywin32 để điều khiển Word.")
+    ensure_dirs()
+    root = os.path.join(APP_DIR, "work-temp")
+    os.makedirs(root, exist_ok=True)
+    folder = tempfile.mkdtemp(prefix="word2pdf_", dir=root)
+    source = os.path.join(folder, "input.docx")
+    output = os.path.join(folder, "output.pdf")
+    job_file = os.path.join(folder, "job.json")
+    pid_file = os.path.join(folder, "word.pid")
+    process, success = None, False
     try:
-        import win32com.client as win32
-        import pythoncom
-    except ImportError:
-        raise WordToPdfError(
-            "Chưa cài thư viện pywin32 (cần để điều khiển Word). "
-            "Chạy: pip install pywin32")
-
-    timeout = int(cfg.get("word_pdf_timeout", 180))
-    tmp_dir = tempfile.mkdtemp(prefix="word2pdf_")
-    base = os.path.splitext(os.path.basename(path))[0]
-    safe = re.sub(r"[^\w\-]+", "_", base).strip("_") or "input"
-    work_docx = os.path.join(tmp_dir, safe + ".docx")
-    pdf_out = os.path.join(tmp_dir, safe + ".pdf")
-    shutil.copy2(path, work_docx)
-
-    if status_cb:
-        status_cb("Đang mở Word (ngầm) để xuất PDF...")
-
-    pythoncom.CoInitialize()
-    word = None
-    doc = None
-    opened_new_word = False
-    try:
-        try:
-            word = win32.GetActiveObject("Word.Application")
-        except Exception:
-            try:
-                word = win32.gencache.EnsureDispatch("Word.Application")
-            except Exception:
-                word = win32.Dispatch("Word.Application")
-            opened_new_word = True
-        try:
-            word.Visible = False
-        except Exception:
-            pass
-        try:
-            word.DisplayAlerts = 0
-        except Exception:
-            pass
-
-        if stop_check and stop_check():
-            raise StopRequested()
-
-        doc = word.Documents.Open(work_docx, ReadOnly=True,
-                                  AddToRecentFiles=False, Visible=False)
-        doc.ExportAsFixedFormat(pdf_out, 17)  # 17 = wdFormatPDF
-        doc.Close(SaveChanges=False)
-        doc = None
-
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if stop_check and stop_check():
-                raise StopRequested()
-            if os.path.exists(pdf_out) and os.path.getsize(pdf_out) > 0:
-                last = -1
-                for _ in range(40):
-                    sz = os.path.getsize(pdf_out)
-                    if sz == last:
-                        break
-                    last = sz
-                    time.sleep(0.2)
-                break
-            time.sleep(0.3)
-
-        if not (os.path.exists(pdf_out) and os.path.getsize(pdf_out) > 0):
-            raise WordToPdfError("Word không xuất được PDF từ file này.")
-
+        shutil.copy2(path, source)
+        atomic_save_json(job_file, {"source": source, "destination": output, "pid_file": pid_file})
+        command = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            command.append(os.path.abspath(__file__))
+        command.extend(["--word-to-pdf-worker", job_file])
         if status_cb:
-            status_cb("Đã xuất PDF từ Word.")
-        return pdf_out
-    except (StopRequested, WordToPdfError):
-        raise
-    except Exception as e:
-        raise WordToPdfError(
-            f"Lỗi khi xuất PDF bằng Word: {e}\n"
-            "Kiểm tra Microsoft Word đã cài và mở được file .docx này.")
+            status_cb("Đang xuất PDF bằng phiên Word riêng; có thể bấm Dừng...")
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
+        deadline = time.monotonic() + int(cfg.get("word_pdf_timeout", 180))
+        while process.poll() is None:
+            if stop_check and stop_check():
+                raise StopRequested("Đã dừng xuất Word.")
+            if time.monotonic() >= deadline:
+                raise WordToPdfError("Word xuất PDF quá thời gian. Hãy mở tài liệu trong Word để kiểm tra hoặc tắt chế độ chuyển qua PDF.")
+            time.sleep(0.1)
+        log = process.communicate()[0].decode("utf-8", errors="replace")
+        if process.returncode or not os.path.isfile(output) or not os.path.getsize(output):
+            raise WordToPdfError("Không xuất được PDF bằng Word. " + log[-1500:])
+        if stop_check and stop_check():
+            raise StopRequested("Đã dừng xuất Word.")
+        success = True
+        return output
     finally:
-        try:
-            if doc is not None:
-                doc.Close(SaveChanges=False)
-        except Exception:
-            pass
-        try:
-            if word is not None and opened_new_word:
-                word.Quit()
-        except Exception:
-            pass
-        try:
-            pythoncom.CoUninitialize()
-        except Exception:
-            pass
-        try:
-            if os.path.exists(work_docx):
-                os.remove(work_docx)
-        except Exception:
-            pass
+        if process is not None:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+            if process.stdout:
+                process.stdout.close()
+        if not success:
+            terminate_owned_word(pid_file)
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def word_to_pdf_for_convert(path, cfg, status_cb=None, stop_check=None):
@@ -1857,14 +1981,15 @@ def extract_docx_text(path, warn_list=None):
         return ""
     lines = []
     ole_count = 0
+    image_count = 0
 
     def walk_para_ordered(p):
         """Duyệt đúng thứ tự, không đi sâu vào trong oMath khi đã chuyển."""
-        nonlocal ole_count
+        nonlocal ole_count, image_count
         out = []
 
         def rec(node):
-            nonlocal ole_count
+            nonlocal ole_count, image_count
             for child in node:
                 if child.tag in (_m("oMath"), _m("oMathPara")):
                     latex = clean_math_latex(omml_to_latex(child))
@@ -1879,6 +2004,10 @@ def extract_docx_text(path, warn_list=None):
                 elif child.tag == _w("object") or child.tag.endswith("}OLEObject"):
                     ole_count += 1
                     out.append(" [CÔNG THỨC MATHTYPE-OLE KHÔNG ĐỌC ĐƯỢC] ")
+                elif child.tag in (_w("drawing"), _w("pict")):
+                    image_count += 1
+                    out.append(" [HÌNH MINH HỌA CHƯA ĐƯỢC TRÍCH] ")
+                    rec(child)
                 else:
                     rec(child)
         rec(p)
@@ -1911,6 +2040,9 @@ def extract_docx_text(path, warn_list=None):
             f"Có {ole_count} công thức MathType dạng OLE cũ không đọc được "
             "(chỉ đọc được công thức OMML/Equation). Hãy mở file trong Word, "
             "dùng MathType > Convert Equations để chuyển sang OMML rồi thử lại.")
+    if image_count and warn_list is not None:
+        warn_list.append(f"Có {image_count} hình/đối tượng vẽ chưa được trích. "
+                         "Dùng chuyển Word qua PDF hoặc gửi ảnh để giữ nội dung hình.")
     text = "\n".join(ln for ln in lines if ln != "")
     return text
 
@@ -1954,25 +2086,13 @@ def _match_brace(text, open_pos):
 
 
 def _find_env_end(text, start, env):
-    r"""Tìm \end{env} khớp với \begin{env} tại start, có xét lồng nhau."""
-    b_pat = "\\begin{" + env + "}"
-    e_pat = "\\end{" + env + "}"
+    masked = mask_tex_comments(text)
+    pattern = re.compile(r"\\(begin|end)\{" + re.escape(env) + r"\}")
     depth = 0
-    i = start
-    n = len(text)
-    while i < n:
-        nb = text.find(b_pat, i)
-        ne = text.find(e_pat, i)
-        if ne < 0:
-            return -1
-        if 0 <= nb < ne:
-            depth += 1
-            i = nb + len(b_pat)
-            continue
-        depth -= 1
+    for match in pattern.finditer(masked, start):
+        depth += 1 if match[1] == "begin" else -1
         if depth == 0:
-            return ne + len(e_pat)
-        i = ne + len(e_pat)
+            return match.end()
     return -1
 
 
@@ -2003,9 +2123,10 @@ def split_tex_questions(tex, source_name=""):
     out = []
     if not tex:
         return out
-    # thu thập vị trí các tiêu đề để xác định ngữ cảnh
+    # Comments/verbatim must not create phantom questions/headings.
+    masked = mask_tex_comments(tex)
     heads = []
-    for m in _HEADING_RE.finditer(tex):
+    for m in _HEADING_RE.finditer(masked):
         cmd = m.group(1) or m.group(2)
         # với \begin{dang}{...} thì dấu { của tên dạng là dấu { CUỐI của match
         br = m.end() - 1
@@ -2030,7 +2151,7 @@ def split_tex_questions(tex, source_name=""):
     i = 0
     n = len(tex)
     while i < n:
-        m = re.compile(r"\\begin\{(" + "|".join(QUESTION_ENVS) + r")\}").search(tex, i)
+        m = re.compile(r"\\begin\{(" + "|".join(QUESTION_ENVS) + r")\}").search(masked, i)
         if not m:
             break
         env = m.group(1)
@@ -2470,8 +2591,10 @@ def analyze_question(q, bl=None, uoc_luong=False):
     raw = q.get("raw", "") or ""
     body = q.get("body", "") or ""
     info = parse_source_name(q.get("source", ""))
-    q.setdefault("lop", info["lop"])
-    q.setdefault("pm", info["pm"])
+    q["lop"] = info["lop"]
+    q["pm"] = info["pm"]
+    for stale in ("nhan", "thucte", "xungdot_lop"):
+        q.pop(stale, None)
     q["chuong_file"] = info["chuong"]
     q["bai_file"] = info["bai"]
 
@@ -2481,6 +2604,8 @@ def analyze_question(q, bl=None, uoc_luong=False):
     bac, ten_muc, nguon = 0, "", ""
     if m:
         code_lop = int(m.group(1))
+        if not q["lop"]:
+            q["lop"] = code_lop
         lop_tra = info["lop"] or code_lop
         if bl and bl.loaded:
             ten_muc, bac = bl.level_of_letter(lop_tra, m.group(4))
@@ -2526,8 +2651,6 @@ def analyze_question(q, bl=None, uoc_luong=False):
 
 def score_question(q, bl, kw_extra=None, need_thucte=False):
     """Chấm điểm câu theo từ khóa + ký hiệu. Tầng 5. Trả về (điểm, [lý do])."""
-    if not (bl and bl.loaded):
-        return 0, []
     raw = q.get("raw", "") or ""
     txt = _bl_norm(q.get("preview", "") + " " + q.get("body", "")[:2500])
     ctx = _bl_norm(q.get("context", ""))
@@ -2543,7 +2666,7 @@ def score_question(q, bl, kw_extra=None, need_thucte=False):
         if q.get("thucte") == "mã":
             diem += 10                 # mã người soạn gán -> chắc chắn nhất
             why.append("mã Thực tế")
-        for k, w, nhom in bl.thucte:
+        for k, w, nhom in (bl.thucte if bl and bl.loaded else []):
             if k and k in txt:
                 diem += w
                 why.append(nhom or k)
@@ -2577,7 +2700,7 @@ def filter_offline(questions, bl, lops=None, mucs=None, kw_extra=None,
         analyze_question(q, bl, uoc_luong)
         if chi_cau_co_ma and not q.get("ma"):
             continue
-        if lops and q.get("lop") and q["lop"] not in lops:
+        if lops and q.get("lop") not in lops:
             continue
         if mucs and q.get("muc_bac") and q["muc_bac"] not in mucs:
             continue
@@ -2600,23 +2723,13 @@ def filter_offline(questions, bl, lops=None, mucs=None, kw_extra=None,
             return (2, 0, -x.get("diem", 0))
         return (1, b if sort_easy_first else -b, -x.get("diem", 0))
 
-    out.sort(key=_key)
+    if sort_easy_first:
+        out.sort(key=_key)
     return out
 
 
 def split_text_chunks(text, chunk_chars):
-    """Chia văn bản thành các phần ~chunk_chars, cắt theo ranh giới dòng."""
-    lines = text.splitlines()
-    chunks, cur, cur_len = [], [], 0
-    for ln in lines:
-        if cur_len + len(ln) > chunk_chars and cur:
-            chunks.append("\n".join(cur))
-            cur, cur_len = [], 0
-        cur.append(ln)
-        cur_len += len(ln) + 1
-    if cur:
-        chunks.append("\n".join(cur))
-    return chunks or [""]
+    return structured_chunks(text, chunk_chars)
 
 
 # ============================================================================
@@ -2624,35 +2737,43 @@ def split_text_chunks(text, chunk_chars):
 # ============================================================================
 
 def split_pdf_pages(path):
-    """Trả về danh sách bytes, mỗi phần tử là 1 file PDF chứa đúng 1 trang."""
+    """Lazy indexed PDF pages; serialize only the page about to be sent."""
     if PdfReader is None:
-        raise ApiError("Thiếu thư viện pypdf. Chạy: pip install pypdf")
-    reader = PdfReader(path)
-    pages = []
-    for i in range(len(reader.pages)):
-        w = PdfWriter()
-        w.add_page(reader.pages[i])
-        bio = io.BytesIO()
-        w.write(bio)
-        pages.append(bio.getvalue())
-    return pages
+        raise ApiError("Thiếu thư viện pypdf.")
+    class Pages:
+        def __init__(self):
+            self.stream = open(path, "rb")
+            try:
+                self.reader = PdfReader(self.stream)
+                if self.reader.is_encrypted and not self.reader.decrypt(""):
+                    raise ApiError("PDF có mật khẩu. Hãy mở khóa trước khi chuyển.")
+            except BaseException:
+                self.stream.close()
+                raise
+        def __len__(self):
+            return len(self.reader.pages)
+        def __getitem__(self, i):
+            writer = PdfWriter()
+            writer.add_page(self.reader.pages[i])
+            data = io.BytesIO()
+            writer.write(data)
+            return data.getvalue()
+        def close(self):
+            self.stream.close()
+    return Pages()
 
 
 # ============================================================================
 #  LƯU / NẠP TIẾN ĐỘ (tiếp tục từ chỗ dừng)
 # ============================================================================
 
-def file_task_key(path, task):
-    h = hashlib.sha1()
-    h.update(task.encode())
-    h.update(os.path.abspath(path).encode("utf-8", "ignore"))
-    try:
-        st = os.stat(path)
-        h.update(str(st.st_size).encode())
-        h.update(str(int(st.st_mtime)).encode())
-    except OSError:
-        pass
-    return h.hexdigest()[:20]
+def file_task_key(path, task, cfg=None):
+    cfg = cfg if cfg is not None else load_cfg()
+    with open(path, "rb") as stream:
+        digest = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return fingerprint(task, cfg, digest.digest())
 
 
 def progress_path(key):
@@ -2664,8 +2785,15 @@ def progress_path(key):
 def load_progress(key):
     try:
         with open(progress_path(key), "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+            data = json.load(f)
+        total = data.get("total")
+        if type(total) is not int or total < 0 or not isinstance(data.get("results"), dict):
+            return None
+        data["results"] = {k: v for k, v in data["results"].items()
+                           if isinstance(k, str) and k.isdigit() and str(int(k)) == k
+                           and int(k) < total and isinstance(v, str) and v.strip()}
+        return data
+    except (OSError, ValueError, TypeError, AttributeError):
         return None
 
 
@@ -2685,7 +2813,7 @@ def clear_progress(key):
 #  LUỒNG XỬ LÝ NỀN
 # ============================================================================
 
-class DocxToPdfWorker(QThread):
+class DocxToPdfWorker(ManagedThread):
     """Xuất .docx → PDF (qua Word COM) ở LUỒNG NỀN riêng, để không treo giao
     diện. Nếu xuất được PDF: phát pdf_ready(pdf_path). Nếu không (không phải
     Windows / thiếu Word / lỗi): phát fallback_text(text, warns) để lùi về đọc
@@ -2740,7 +2868,7 @@ class DocxToPdfWorker(QThread):
 
 
 
-class BaseWorker(QThread):
+class BaseWorker(ManagedThread):
     progress = Signal(int, int, str)     # done, total, message
     partial = Signal(str)                # kết quả tạm (ghép tới hiện tại)
     finished_ok = Signal(str)            # kết quả đầy đủ
@@ -2749,7 +2877,7 @@ class BaseWorker(QThread):
 
     def __init__(self, cfg):
         super().__init__()
-        self.cfg = cfg
+        self.cfg = json.loads(json.dumps(cfg))
         self._stop = False
 
     def request_stop(self):
@@ -2768,16 +2896,14 @@ class PdfWorker(BaseWorker):
         self.pdf_path = pdf_path
         self.task = task            # "pdf2latex" | "pdf2word" | "word2latex"
         self.resume = resume
-        self.key = progress_key or file_task_key(pdf_path, task)
+        self.key = progress_key or file_task_key(pdf_path, task, cfg)
         self.cleanup_pdf = cleanup_pdf
 
     def _cleanup(self):
         if self.cleanup_pdf:
-            try:
-                d = os.path.dirname(self.pdf_path)
-                shutil.rmtree(d, ignore_errors=True)
-            except Exception:
-                pass
+            folder = os.path.dirname(os.path.abspath(self.pdf_path))
+            if os.path.basename(folder).startswith("word2pdf_"):
+                shutil.rmtree(folder, ignore_errors=True)
 
     def _merge(self, results, total):
         parts = []
@@ -2788,6 +2914,7 @@ class PdfWorker(BaseWorker):
         return "\n".join(parts)
 
     def run(self):
+        pages = None
         try:
             sys_prompt = build_system_prompt(self.cfg, self.task)
             self.progress.emit(0, 0, "Đang tách trang PDF...")
@@ -2847,12 +2974,16 @@ class PdfWorker(BaseWorker):
                         time.sleep(0.1)
             full = self._merge(results, total)
             clear_progress(self.key)
-            self._cleanup()
             self.finished_ok.emit(full)
         except ApiError as e:
             self.failed.emit(str(e))
         except Exception:
             self.failed.emit("Lỗi không mong muốn:\n" + traceback.format_exc())
+
+        finally:
+            if pages is not None and hasattr(pages, "close"):
+                pages.close()
+            self._cleanup()
 
 
 class ImageWorker(BaseWorker):
@@ -2864,7 +2995,7 @@ class ImageWorker(BaseWorker):
         # images: list các dict {"b64":..., "mime":...}
         self.images = images
         self.task = task            # "img2latex" | "img2word"
-        self.key = key
+        self.key = fingerprint(task, cfg, json.dumps(images, sort_keys=True)) if key else None
         self.resume = resume
 
     def _merge(self, results, total):
@@ -2956,7 +3087,7 @@ LEVEL_NAMES = {1: "Nhận biết", 2: "Thông hiểu",
                3: "Vận dụng", 4: "Vận dụng cao"}
 
 
-def _q_digest(q, max_len=700):
+def _q_digest(q, max_len=None):
     """Rút gọn một câu để gửi cho AI (tiết kiệm token, giữ đủ ý)."""
     body = q.get("body", "") or ""
     p = body.find("\\loigiai")
@@ -2964,7 +3095,7 @@ def _q_digest(q, max_len=700):
         body = body[:p]
     body = re.sub(r"%[^\n]*", " ", body)
     body = re.sub(r"\s+", " ", body).strip()
-    if len(body) > max_len:
+    if max_len is not None and len(body) > max_len:
         body = body[:max_len] + "…"
     parts = [f"[{q['idx']}]"]
     if q.get("context"):
@@ -3024,44 +3155,54 @@ def parse_filter_json(text, valid_ids):
     """Đọc JSON kết quả phân loại, bỏ qua rác bao quanh nếu có."""
     t = strip_code_fences(text or "").strip()
     if not t:
-        return {}
+        raise ApiError("AI trả kết quả lọc rỗng.")
     if not t.startswith("["):
         a, b = t.find("["), t.rfind("]")
         if a >= 0 and b > a:
             t = t[a:b + 1]
     try:
         data = json.loads(t)
-    except Exception:
-        return {}
+    except (ValueError, TypeError) as exc:
+        raise ApiError("AI trả JSON bộ lọc không hợp lệ.") from exc
     if not isinstance(data, list):
-        return {}
+        raise ApiError("Kết quả bộ lọc phải là danh sách.")
     out = {}
     for item in data:
         if not isinstance(item, dict):
             continue
         try:
-            qid = int(item.get("id"))
+            raw_id = item.get("id")
+            if type(raw_id) is not int and not (isinstance(raw_id, str) and raw_id.isdigit()):
+                raise ValueError()
+            qid = int(raw_id)
         except (TypeError, ValueError):
             continue
-        if qid not in valid_ids:
-            continue
+        if qid not in valid_ids or qid in out:
+            raise ApiError("AI trả mã câu không hợp lệ hoặc trùng lặp.")
         rec = {}
         if "match" in item:
-            rec["match"] = bool(item["match"])
+            try:
+                rec["match"] = parse_boolean(item["match"])
+            except ValueError as exc:
+                raise ApiError(str(exc)) from exc
         if "kind" in item:
             k = str(item.get("kind") or "").strip().lower()
             rec["kind"] = k if k in ("alg", "geo") else ""
         if "level" in item:
             try:
+                if type(item["level"]) is not int and not (isinstance(item["level"], str) and item["level"] in ("1", "2", "3", "4")):
+                    raise ValueError()
                 lv = int(item["level"])
                 rec["level"] = lv if 1 <= lv <= 4 else 0
             except (TypeError, ValueError):
                 rec["level"] = 0
         out[qid] = rec
+    if set(out) != set(valid_ids):
+        raise ApiError("AI trả thiếu câu trong lô lọc; chưa áp dụng kết quả.")
     return out
 
 
-class FilterWorker(QThread):
+class FilterWorker(ManagedThread):
     """Lọc câu hỏi theo MỘT trong ba chế độ độc lập:
       mode="type" : lọc theo loại câu (quy tắc, không cần AI)
       mode="form" : lọc theo dạng — Đại số và/hoặc Hình học, mỗi mảng có thể
@@ -3096,7 +3237,9 @@ class FilterWorker(QThread):
         try:
             c = self.crit
             mode = c.get("mode", "type")
-            qs = list(self.questions)
+            qs = [dict(q) for q in self.questions]
+            for q in qs:
+                q.pop("match", None)
 
             # ---- chế độ 1: lọc theo loại câu (quy tắc) ----
             if mode == "type":
@@ -3136,7 +3279,10 @@ class FilterWorker(QThread):
                         return
                     res = parse_filter_json(raw, ids)
                     for q in batch:
-                        r = res.get(q["idx"], {})
+                        r = res[q["idx"]]
+                        required = ({"match"} if mode == "req" else set()) | ({"level"} if c.get("sort") else set())
+                        if not required.issubset(r) or (c.get("sort") and not r.get("level")):
+                            raise ApiError("AI trả thiếu nhãn lọc hoặc mức độ hợp lệ.")
                         for k in ("match", "level"):
                             if k in r:
                                 q[k] = r[k]
@@ -3165,7 +3311,7 @@ class TextChunksWorker(BaseWorker):
         super().__init__(cfg)
         self.text = text
         self.task = task           # "word2latex" | "beautyword"
-        self.key = key             # để lưu tiến độ (None = không lưu)
+        self.key = fingerprint(task, cfg, text) if key else None
         self.resume = resume
 
     def _merge(self, results, total):
@@ -3227,11 +3373,15 @@ class TextChunksWorker(BaseWorker):
                 self.progress.emit(len(results), total,
                                    f"Xong phần {i + 1}/{total}.")
                 if wait > 0 and i < total - 1:
-                    time.sleep(wait)
+                    _sleep_interruptible(wait, self._stopped)
             full = self._merge(results, total)
             if self.key:
                 clear_progress(self.key)
             self.finished_ok.emit(full)
+        except StopRequested:
+            if self.key:
+                save_progress(self.key, {"total": total, "results": results})
+            self.stopped.emit(self._merge(results, total))
         except ApiError as e:
             self.failed.emit(str(e))
         except Exception:
@@ -3242,8 +3392,15 @@ class TextChunksWorker(BaseWorker):
 # ============================================================================
 
 def export_tex(text, path):
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, temporary = tempfile.mkstemp(prefix=".mathtikz-export-", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 
 def export_docx(text, path):
@@ -3257,7 +3414,15 @@ def export_docx(text, path):
     style.font.size = Pt(12)
     for line in text.splitlines():
         doc.add_paragraph(line)
-    doc.save(path)
+    fd, temporary = tempfile.mkstemp(prefix=".mathtikz-export-", suffix=".docx",
+                                     dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        doc.save(temporary)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 
 # ============================================================================
@@ -3359,7 +3524,11 @@ class SettingsDialog(QDialog):
 
         self.cb_model = QComboBox()
         self.cb_model.setEditable(True)
+        self.cb_model.lineEdit().setPlaceholderText("Tải danh sách model hoặc nhập tên model của dịch vụ")
         lay.addRow("Model:", self.cb_model)
+        b_models = QPushButton("Tải model khả dụng từ nhà cung cấp")
+        b_models.clicked.connect(self.refresh_models)
+        lay.addRow("", b_models)
 
         b_test = QPushButton("🔌 Kiểm tra kết nối")
         b_test.setToolTip("Thử lần lượt từng key và báo key nào dùng được.")
@@ -3374,6 +3543,15 @@ class SettingsDialog(QDialog):
         self.sp_temp.setRange(0.0, 2.0); self.sp_temp.setSingleStep(0.1)
         self.sp_temp.setValue(float(cfg.get("temperature", 0.1)))
         lay.addRow("Temperature:", self.sp_temp)
+        self.sp_tokens = QSpinBox()
+        self.sp_tokens.setRange(256, 131072)
+        self.sp_tokens.setValue(int(cfg.get("max_output_tokens", 65536)))
+        lay.addRow("Giới hạn token đầu ra:", self.sp_tokens)
+        self.sp_timeout = QSpinBox()
+        self.sp_timeout.setRange(5, 600)
+        self.sp_timeout.setValue(int(cfg.get("timeout", 300)))
+        self.sp_timeout.setSuffix(" giây")
+        lay.addRow("Thời gian chờ mỗi yêu cầu AI:", self.sp_timeout)
 
         self.sp_retry = QSpinBox()
         self.sp_retry.setRange(1, 10)
@@ -3672,6 +3850,29 @@ class SettingsDialog(QDialog):
         self._pid = self.cb_provider.currentData()
         self._load_provider_fields(self._pid)
 
+    def refresh_models(self):
+        self._stash_fields()
+        pid, provider = self._pid, dict(self._store[self._pid])
+        previous = self.cb_model.currentText()
+        try:
+            models = gui_background_call(lambda cancelled, status: available_models(pid, provider))
+        except Exception as exc:
+            QMessageBox.warning(self, "Danh sách model", str(exc))
+            return
+        self.cb_model.clear()
+        self.cb_model.addItems(models)
+        if previous in models:
+            self.cb_model.setCurrentText(previous)
+        self._stash_fields()
+
+    def accept(self):
+        try:
+            validate_api_base(self.ed_base.text().strip())
+        except ApiError as exc:
+            QMessageBox.warning(self, "Địa chỉ API", str(exc))
+            return
+        super().accept()
+
     # ----- kiểm tra kết nối từng key -----
     def test_connection(self):
         self._stash_fields()
@@ -3719,6 +3920,8 @@ class SettingsDialog(QDialog):
         self.cfg["provider"] = self._pid
         self.cfg["providers"] = self._store
         self.cfg["temperature"] = self.sp_temp.value()
+        self.cfg["max_output_tokens"] = self.sp_tokens.value()
+        self.cfg["timeout"] = self.sp_timeout.value()
         self.cfg["retries"] = self.sp_retry.value()
         self.cfg["wait_between_pages"] = self.sp_wait.value()
         self.cfg["chunk_chars"] = self.sp_chunk.value()
@@ -4289,6 +4492,7 @@ class ConvertPage(QWidget):
     def start(self):
         if self.worker is not None and self.worker.isRunning():
             return
+        self.main.cfg = load_cfg()
         cfg = self.main.cfg
         pid, pcfg = active_provider(cfg)
         if not pcfg["api_keys"]:
@@ -4304,7 +4508,7 @@ class ConvertPage(QWidget):
                                             "Hãy chọn file PDF trước.")
                     return
                 resume = self._ask_resume(
-                    file_task_key(self.src_path, self.task))
+                    file_task_key(self.src_path, self.task, self.main.cfg))
                 if resume is None:
                     return
                 self.worker = PdfWorker(cfg, self.src_path, self.task,
@@ -4345,7 +4549,7 @@ class ConvertPage(QWidget):
                 img_task = "img2latex" if out == "tex" else "img2word"
                 self.task = img_task     # để _launch/on_done biết định dạng
                 # key lưu tiến độ theo số lượng + toggle (không theo file)
-                key = f"images:{img_task}:{len(self.img_items)}"
+                key = fingerprint(img_task, cfg, json.dumps(self.img_items, sort_keys=True))
                 resume = self._ask_resume(key)
                 if resume is None:
                     return
@@ -4358,9 +4562,7 @@ class ConvertPage(QWidget):
                         self, "Chưa có nội dung",
                         "Hãy dán nội dung hoặc mở file .docx trước.")
                     return
-                key = None
-                if self.src_path:
-                    key = file_task_key(self.src_path, self.task)
+                key = fingerprint(self.task, cfg, text)
                 self.worker = TextChunksWorker(cfg, text, self.task,
                                                key=key, resume=True)
         except Exception as e:
@@ -4389,10 +4591,18 @@ class ConvertPage(QWidget):
     def _on_pdf_ready(self, pdf_path):
         """Word đã xuất PDF xong → xử lý như PDF → LaTeX (tách trang, vẽ hình)."""
         self._docx_reader = None
+        if getattr(self.window(), "_closing", False):
+            folder = os.path.dirname(pdf_path)
+            if os.path.basename(folder).startswith("word2pdf_"):
+                shutil.rmtree(folder, ignore_errors=True)
+            return
         # dùng key theo file .docx gốc để lưu tiến độ tách trang
-        key = file_task_key(self.src_path, self.task)
+        key = file_task_key(self.src_path, self.task, self.main.cfg)
         resume = self._ask_resume(key)
         if resume is None:
+            folder = os.path.dirname(pdf_path)
+            if os.path.basename(folder).startswith("word2pdf_"):
+                shutil.rmtree(folder, ignore_errors=True)
             self.b_start.setEnabled(True)
             self.b_stop.setEnabled(False)
             self.main.set_busy(False)
@@ -4406,7 +4616,7 @@ class ConvertPage(QWidget):
     def _on_docx_fallback(self, text, warns):
         """Không xuất được PDF → đọc trực tiếp .docx (chỉ text + công thức)."""
         self._docx_reader = None
-        if warns == ["__stopped__"]:
+        if warns == ["__stopped__"] or getattr(self.window(), "_closing", False):
             self.bar.setRange(0, 1); self.bar.setValue(0)
             self.bar.setFormat("Đã dừng")
             self.lb_status.setText("Đã dừng khi đang xử lý file Word.")
@@ -4423,7 +4633,7 @@ class ConvertPage(QWidget):
             self.b_stop.setEnabled(False)
             self.main.set_busy(False)
             return
-        key = file_task_key(self.src_path, self.task)
+        key = fingerprint(self.task, self.main.cfg, text)
         resume = self._ask_resume(key)
         if resume is None:
             self.b_start.setEnabled(True)
@@ -4794,8 +5004,10 @@ def load_json(path, default):
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
-        return default
+    except FileNotFoundError:
+        return json.loads(json.dumps(default))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Không đọc được dữ liệu {path}. Tệp được giữ nguyên: {exc}") from exc
 
 
 def save_json(path, data):
@@ -4990,13 +5202,32 @@ def mau_prompt_block_all(mau_list):
 def tz_load_config():
     cfg = dict(TZ_DEFAULT_CFG)
     cfg.update(load_json(TZ_CFG_FILE, {}))
+    configure_tool_dirs(cfg)
     return cfg
+
+
+def configure_tool_dirs(cfg):
+    global _TOOL_DIRS
+    _TOOL_DIRS = [p.strip().strip('"') for p in str(cfg.get("tool_dirs", "")).split(";") if p.strip()]
+    latex = str(cfg.get("latex_cmd", "pdflatex")).strip().strip('"')
+    if os.path.dirname(latex):
+        _TOOL_DIRS.append(os.path.dirname(latex))
 
 
 def load_library():
     lib = load_json(LIB_FILE, [])
     if isinstance(lib, dict):
         lib = lib.get("figures", [])
+    if not isinstance(lib, list) or any(not isinstance(f, dict) for f in lib):
+        raise ValueError("Thư viện hình phải là danh sách đối tượng JSON.")
+    seen = set()
+    for fig in lib:
+        fid = fig.get("id")
+        if not isinstance(fid, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", fid) or fid in seen:
+            raise ValueError("Thư viện chứa mã hình trùng hoặc không hợp lệ; dữ liệu gốc được giữ nguyên.")
+        seen.add(fid)
+        if not isinstance(fig.get("code", ""), str):
+            raise ValueError("Mã TikZ trong thư viện phải là văn bản.")
     return lib
 
 
@@ -5005,8 +5236,8 @@ def save_library(lib):
 
 
 def code_hash(code: str) -> str:
-    norm = re.sub(r"\s+", " ", code.strip())
-    return hashlib.md5(norm.encode("utf-8")).hexdigest()
+    # Whitespace inside node text can be meaningful: do not collapse it.
+    return hashlib.sha256(code.strip().replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
 def new_id() -> str:
@@ -5054,37 +5285,22 @@ def extract_tex_deps(text, max_chars=4000):
             if s not in seen:
                 seen.add(s)
                 found.append(s)
-    out = "\n".join(found)
-    return out[:max_chars]
+    return "\n".join(found)
 
 
 def extract_tikz_blocks(text: str):
-    """Trả về danh sách (start, end, code) của mọi khối tikzpicture."""
-    blocks = []
-    i = 0
-    n = len(text)
-    while True:
-        s = text.find(BEGIN_T, i)
-        if s < 0:
-            break
-        depth = 0
-        j = s
-        while j < n:
-            b = text.find(BEGIN_T, j)
-            e = text.find(END_T, j)
-            if e < 0:
-                j = n
-                break
-            if b != -1 and b < e:
-                depth += 1
-                j = b + len(BEGIN_T)
-            else:
-                depth -= 1
-                j = e + len(END_T)
-                if depth == 0:
-                    break
-        blocks.append((s, j, text[s:j]))
-        i = j
+    masked = mask_tex_comments(text)
+    blocks, depth, start = [], 0, None
+    pattern = re.compile(r"\\(begin|end)\{tikzpicture\}")
+    for match in pattern.finditer(masked):
+        if match[1] == "begin":
+            if depth == 0:
+                start = match.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                blocks.append((start, match.end(), text[start:match.end()]))
     return blocks
 
 
@@ -5194,7 +5410,7 @@ def guess_lop(context: str, filename: str) -> str:
 # Biên dịch LaTeX -> PNG
 # ----------------------------------------------------------------------------
 
-TEX_TEMPLATE = r"""\documentclass[border=3pt]{standalone}
+TEX_TEMPLATE = r"""\documentclass[tikz,border=3pt]{standalone}
 \usepackage{amsmath,amssymb}
 \usepackage{tikz}
 \usetikzlibrary{%LIBS%}
@@ -5206,10 +5422,29 @@ TEX_TEMPLATE = r"""\documentclass[border=3pt]{standalone}
 
 
 def find_exe(*names):
+    import glob
+    directories = list(globals().get("_TOOL_DIRS", []))
+    if os.name == "nt":
+        for pattern in (r"C:\texlive\*\bin\windows", r"C:\texlive\*\bin\win32",
+                        r"C:\texlive\*\tlpkg\tlgs\bin"):
+            directories.extend(sorted(glob.glob(pattern), reverse=True))
+        for root in (os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
+            if not root:
+                continue
+            for pattern in ("MiKTeX/miktex/bin/x64", "Programs/MiKTeX/miktex/bin/x64",
+                            "gs/gs*/bin", "poppler*/Library/bin", "poppler*/bin"):
+                directories.extend(glob.glob(os.path.join(root, pattern)))
     for n in names:
+        n = str(n).strip().strip('"')
         p = shutil.which(n)
         if p:
             return p
+        if os.path.isfile(n):
+            return os.path.abspath(n)
+        for directory in directories:
+            candidate = os.path.join(directory, n if n.lower().endswith(".exe") else n + ".exe")
+            if os.path.isfile(candidate):
+                return candidate
     return None
 
 
@@ -5221,86 +5456,120 @@ def run_cmd(cmd, cwd=None, timeout=60):
 
 
 def pdf_to_png(pdf_path: str, png_path: str, dpi: int, timeout=60) -> str:
-    """Chuyển PDF -> PNG. Trả về '' nếu thành công, ngược lại là thông báo lỗi."""
-    base = png_path[:-4] if png_path.lower().endswith(".png") else png_path
-    exe = find_exe("pdftoppm")
-    if exe:
-        r = run_cmd([exe, "-png", "-r", str(dpi), "-singlefile", pdf_path, base],
-                    timeout=timeout)
-        if os.path.exists(base + ".png"):
-            if base + ".png" != png_path:
-                shutil.move(base + ".png", png_path)
-            return ""
-    exe = find_exe("pdftocairo")
-    if exe:
-        r = run_cmd([exe, "-png", "-singlefile", "-r", str(dpi), pdf_path, base],
-                    timeout=timeout)
-        if os.path.exists(base + ".png"):
-            if base + ".png" != png_path:
-                shutil.move(base + ".png", png_path)
-            return ""
+    base = os.path.splitext(png_path)[0]
+    jobs = []
+    for name in ("pdftoppm", "pdftocairo"):
+        exe = find_exe(name)
+        if exe:
+            jobs.append([exe, "-png", "-r", str(dpi), "-singlefile", pdf_path, base])
     gs = find_exe("gswin64c", "gswin32c", "gs", "mgs")
     if gs:
-        r = run_cmd([gs, "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pngalpha",
-                     f"-r{dpi}", f"-sOutputFile={png_path}", pdf_path],
-                    timeout=timeout)
-        if os.path.exists(png_path):
-            return ""
-    mg = find_exe("magick", "convert")
-    if mg:
-        r = run_cmd([mg, "-density", str(dpi), pdf_path, png_path], timeout=timeout)
-        if os.path.exists(png_path):
-            return ""
-    return ("Không tìm thấy công cụ chuyển PDF→PNG (pdftoppm / pdftocairo / "
-            "ghostscript / magick). Hãy cài poppler hoặc Ghostscript, hoặc dùng "
-            "MiKTeX Console cài gói 'miktex-poppler-bin'.")
+        jobs.append([gs, "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pngalpha",
+                     f"-r{dpi}", f"-sOutputFile={png_path}", pdf_path])
+    magick = find_exe("magick")
+    if magick:
+        jobs.append([magick, "-density", str(dpi), pdf_path + "[0]", png_path])
+    errors = []
+    for command in jobs:
+        try:
+            result = run_cmd(command, timeout=timeout)
+            if result.returncode == 0 and os.path.isfile(png_path) and os.path.getsize(png_path):
+                return ""
+            errors.append(os.path.basename(command[0]) + ": " + (result.stdout or b"").decode("utf-8", errors="replace")[-600:])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(os.path.basename(command[0]) + ": " + str(exc))
+    if errors:
+        return "Không chuyển được PDF thành ảnh:\n" + "\n".join(errors)
+    return "Chưa tìm thấy Poppler/Ghostscript. Vào cài đặt TikZ chọn thư mục công cụ PDF → ảnh."
+
+
+_RENDER_DIRS = set()
+
+
+def render_temp_dir(prefix):
+    root = os.path.join(APP_DIR, "render-temp")
+    os.makedirs(root, exist_ok=True)
+    folder = tempfile.mkdtemp(prefix=prefix, dir=root)
+    _RENDER_DIRS.add(os.path.realpath(folder))
+    return folder
+
+
+def cleanup_render_output(path):
+    if not path:
+        return
+    folder = os.path.realpath(os.path.dirname(path))
+    if folder not in _RENDER_DIRS:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    # A batch output directory can still contain PNGs needed by later callbacks.
+    if not any(name.lower().endswith(".png") for name in os.listdir(folder)):
+        shutil.rmtree(folder, ignore_errors=True)
+        _RENDER_DIRS.discard(folder)
+
+
+def cleanup_render_dirs():
+    for folder in list(_RENDER_DIRS):
+        shutil.rmtree(folder, ignore_errors=True)
+        _RENDER_DIRS.discard(folder)
 
 
 def compile_tikz(code: str, cfg: dict, dpi: int = None) -> tuple:
-    """Biên dịch code tikzpicture -> PNG. Trả về (png_path, error_log)."""
-    dpi = dpi or cfg.get("dpi", 200)
-    body = code.strip()
-    if "\\begin{tikzpicture}" not in body:
-        body = "\\begin{tikzpicture}\n" + body + "\n\\end{tikzpicture}"
-    full = (cfg.get("full_preamble") or "").strip()
-    extra = (cfg.get("user_preamble") or "").strip()
-    deps = (cfg.get("_deps") or "").strip()      # màu/style riêng của hình này
-    if deps:
-        extra = (extra + "\n" + deps).strip()
-    if full:
-        # Dùng nguyên preamble đầy đủ (giống file main) — mọi \usepackage và
-        # \usetikzlibrary đã nằm đúng thứ tự trong đó.
-        tex = (full + ("\n" + extra if extra else "")
-               + "\n\\begin{document}\n" + body + "\n\\end{document}\n")
-    else:
-        tex = (TEX_TEMPLATE
-               .replace("%LIBS%", cfg.get("extra_libraries", ""))
-               .replace("%PREAMBLE%", extra)
-               .replace("%BODY%", body))
-    tmpdir = tempfile.mkdtemp(prefix="tikzmgr_")
-    tex_path = os.path.join(tmpdir, "fig.tex")
-    with open(tex_path, "w", encoding="utf-8") as f:
-        f.write(tex)
-    latex = cfg.get("latex_cmd", "pdflatex")
-    if not find_exe(latex) and not os.path.exists(latex):
-        return "", (f"Không tìm thấy '{latex}'. Kiểm tra MiKTeX/TeX Live đã cài và "
-                    f"có trong PATH, hoặc đặt đường dẫn đầy đủ trong Cài đặt & API.")
+    tmpdir = None
+    success = False
     try:
-        r = run_cmd([latex, "-interaction=nonstopmode", "-halt-on-error",
-                     "fig.tex"], cwd=tmpdir, timeout=cfg.get("timeout", 60))
-    except subprocess.TimeoutExpired:
-        return "", "Biên dịch quá thời gian (timeout). Code có thể bị lặp vô hạn."
-    pdf_path = os.path.join(tmpdir, "fig.pdf")
-    if not os.path.exists(pdf_path):
-        log = r.stdout.decode("utf-8", errors="replace") if r.stdout else ""
-        errs = [l for l in log.splitlines() if l.startswith("!") or "Error" in l]
-        tail = "\n".join(errs[:15]) or log[-2500:]
-        return "", "Lỗi biên dịch LaTeX:\n" + tail
-    png_path = os.path.join(tmpdir, "fig.png")
-    err = pdf_to_png(pdf_path, png_path, dpi, timeout=cfg.get("timeout", 60))
-    if err:
-        return "", err
-    return png_path, ""
+        dpi = dpi or cfg.get("dpi", 200)
+        body = code.strip()
+        if "\\begin{tikzpicture}" not in body:
+            body = "\\begin{tikzpicture}\n" + body + "\n\\end{tikzpicture}"
+        full = (cfg.get("full_preamble") or "").strip()
+        extra = (cfg.get("user_preamble") or "").strip()
+        deps = (cfg.get("_deps") or "").strip()      # màu/style riêng của hình này
+        if deps:
+            extra = (extra + "\n" + deps).strip()
+        if full:
+            # Dùng nguyên preamble đầy đủ (giống file main) — mọi \usepackage và
+            # \usetikzlibrary đã nằm đúng thứ tự trong đó.
+            tex = (full + ("\n" + extra if extra else "")
+                   + "\n\\begin{document}\n" + body + "\n\\end{document}\n")
+        else:
+            tex = (TEX_TEMPLATE
+                   .replace("%LIBS%", cfg.get("extra_libraries", ""))
+                   .replace("%PREAMBLE%", extra)
+                   .replace("%BODY%", body))
+        tmpdir = render_temp_dir("tikzmgr_")
+        tex_path = os.path.join(tmpdir, "fig.tex")
+        with open(tex_path, "w", encoding="utf-8") as f:
+            f.write(tex)
+        latex = find_exe(cfg.get("latex_cmd", "pdflatex")) or cfg.get("latex_cmd", "pdflatex")
+        if not find_exe(latex) and not os.path.exists(latex):
+            return "", (f"Không tìm thấy '{latex}'. Kiểm tra MiKTeX/TeX Live đã cài và "
+                        f"có trong PATH, hoặc đặt đường dẫn đầy đủ trong Cài đặt & API.")
+        try:
+            r = run_cmd([latex, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error",
+                         "fig.tex"], cwd=tmpdir, timeout=cfg.get("timeout", 60))
+        except subprocess.TimeoutExpired:
+            return "", "Biên dịch quá thời gian."
+        except OSError as exc:
+            return "", "Không khởi chạy được bộ LaTeX: " + str(exc)
+        pdf_path = os.path.join(tmpdir, "fig.pdf")
+        if r.returncode != 0 or not os.path.exists(pdf_path):
+            log = r.stdout.decode("utf-8", errors="replace") if r.stdout else ""
+            errs = [l for l in log.splitlines() if l.startswith("!") or "Error" in l]
+            tail = "\n".join(errs[:15]) or log[-2500:]
+            return "", "Lỗi biên dịch LaTeX:\n" + tail
+        png_path = os.path.join(tmpdir, "fig.png")
+        err = pdf_to_png(pdf_path, png_path, dpi, timeout=cfg.get("timeout", 60))
+        if err:
+            return "", err
+        success = True
+        return png_path, ""
+    finally:
+        if tmpdir and not success:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+            _RENDER_DIRS.discard(os.path.realpath(tmpdir))
 
 
 BADFIG_FILE = os.path.join(APP_DIR, "hinh_loi.json")
@@ -5340,7 +5609,7 @@ def pdf_pages_to_png(pdf_path: str, out_dir: str, dpi: int, timeout=180):
         if not exe:
             continue
         run_cmd([exe, "-png", "-r", str(dpi), pdf_path, base], timeout=timeout)
-        got = sorted(g for g in glob_png(out_dir, "p-"))
+        got = sorted(glob_png(out_dir, "p-"), key=natural_page_key)
         if got:
             return got
     gs = find_exe("gswin64c", "gswin32c", "gs", "mgs")
@@ -5348,7 +5617,7 @@ def pdf_pages_to_png(pdf_path: str, out_dir: str, dpi: int, timeout=180):
         run_cmd([gs, "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pngalpha",
                  f"-r{dpi}", f"-sOutputFile={base}-%03d.png", pdf_path],
                 timeout=timeout)
-        got = sorted(g for g in glob_png(out_dir, "p-"))
+        got = sorted(glob_png(out_dir, "p-"), key=natural_page_key)
         if got:
             return got
     return []
@@ -5391,20 +5660,22 @@ def compile_tikz_batch(codes, cfg, dpi=None, timeout=None):
     else:
         tex = (TEX_TEMPLATE.replace("%LIBS%", cfg.get("extra_libraries", ""))
                .replace("%PREAMBLE%", extra).replace("%BODY%", doc))
-    tmpdir = tempfile.mkdtemp(prefix="tikzbatch_")
+    tmpdir = render_temp_dir("tikzbatch_")
     try:
         with open(os.path.join(tmpdir, "fig.tex"), "w", encoding="utf-8") as f:
             f.write(tex)
-        latex = cfg.get("latex_cmd", "pdflatex")
+        latex = find_exe(cfg.get("latex_cmd", "pdflatex")) or cfg.get("latex_cmd", "pdflatex")
         if not find_exe(latex) and not os.path.exists(latex):
             return [], f"Không tìm thấy '{latex}'."
         try:
-            r = run_cmd([latex, "-interaction=nonstopmode", "-halt-on-error",
+            r = run_cmd([latex, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error",
                          "fig.tex"], cwd=tmpdir, timeout=timeout)
         except subprocess.TimeoutExpired:
             return [], "Biên dịch lô quá thời gian."
+        except OSError as exc:
+            return [], "Không khởi chạy được bộ LaTeX: " + str(exc)
         pdf = os.path.join(tmpdir, "fig.pdf")
-        if not os.path.exists(pdf):
+        if r.returncode != 0 or not os.path.exists(pdf):
             log = r.stdout.decode("utf-8", errors="replace") if r.stdout else ""
             errs = [l for l in log.splitlines()
                     if l.startswith("!") or "Error" in l]
@@ -5415,7 +5686,7 @@ def compile_tikz_batch(codes, cfg, dpi=None, timeout=None):
             return [], ("Số trang (%d) không khớp số hình (%d)."
                         % (len(pngs), len(codes)))
         # copy ra thư mục tạm riêng để tmpdir xoá được
-        keep = tempfile.mkdtemp(prefix="tikzout_")
+        keep = render_temp_dir("tikzout_")
         out = []
         for i, p in enumerate(pngs):
             d = os.path.join(keep, "f%04d.png" % i)
@@ -5424,6 +5695,7 @@ def compile_tikz_batch(codes, cfg, dpi=None, timeout=None):
         return out, ""
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+        _RENDER_DIRS.discard(os.path.realpath(tmpdir))
 
 
 def render_figures_batched(figs, cfg, on_png, stop_check=None, progress=None,
@@ -5445,12 +5717,12 @@ def render_figures_batched(figs, cfg, on_png, stop_check=None, progress=None,
         if not group:
             return
         # hình có màu/style riêng thì phải render lẻ, không gộp được
-        if len(group) > 1 and any((f.get("_deps") or "").strip() for f in group):
+        if len(group) > 1 and any((f.get("deps") or f.get("_deps") or "").strip() for f in group):
             for f in group:
                 run([f])
             return
         c = dict(cfg)
-        c["_deps"] = (group[0].get("_deps") or "") if len(group) == 1 else ""
+        c["_deps"] = (group[0].get("deps") or group[0].get("_deps") or "") if len(group) == 1 else ""
         pngs, err = compile_tikz_batch([f.get("code", "") for f in group],
                                        c, cfg.get("thumb_dpi", 110))
         if not err and len(pngs) == len(group):
@@ -5460,6 +5732,8 @@ def render_figures_batched(figs, cfg, on_png, stop_check=None, progress=None,
                     ok += 1
                 except Exception:
                     bad.append(f.get("id", ""))
+                finally:
+                    cleanup_render_output(p)
                 donecnt[0] += 1
                 if progress:
                     progress(donecnt[0], total, f.get("name", ""))
@@ -5481,7 +5755,7 @@ def render_figures_batched(figs, cfg, on_png, stop_check=None, progress=None,
     return ok, bad
 
 
-class RenderWorker(QThread):
+class RenderWorker(ManagedThread):
     """Render 1 hình trong luồng nền."""
     done = Signal(str, str)  # png_path, error
 
@@ -5498,14 +5772,15 @@ class RenderWorker(QThread):
         self.done.emit(png or "", err or "")
 
 
-class BatchThumbWorker(QThread):
+class BatchThumbWorker(ManagedThread):
     """Render thumbnail cho danh sách hình."""
     progress = Signal(int, int, str)   # i, total, name
     done = Signal(int, int)            # ok, fail
 
     def __init__(self, figures, cfg, parent=None):
         super().__init__(parent)
-        self.figures, self.cfg = figures, cfg
+        self.figures = json.loads(json.dumps(figures))
+        self.cfg = json.loads(json.dumps(cfg))
         self._stop = False
 
     def stop(self):
@@ -5533,22 +5808,17 @@ class BatchThumbWorker(QThread):
                 batch_size=int(self.cfg.get("batch_size", 50)))
         except Exception:
             ok, bad = 0, [f.get("id", "") for f in todo]
-        if bad:
-            try:
-                mark_bad_figures(bad)
-            except Exception:
-                pass
         self.done.emit(ok + sanco, len(bad))
 
 
 # ----------------------------------------------------------------------------
 # Gọi API AI: hỗ trợ Anthropic (Claude) và Google Gemini — chọn trong Cài đặt
 # ----------------------------------------------------------------------------
-def ai_call(cfg: dict, system: str, user: str, max_tokens=2000) -> tuple:
+def ai_call(cfg: dict, system: str, user: str, max_tokens=2000, stop_check=None) -> tuple:
     """Gọi AI qua đúng hệ thống API của tab MathConvert Pro (dùng chung nhà
     cung cấp + kho key, tự xoay vòng key khi chạm giới hạn).
     Trả về (text, error)."""
-    mc_cfg = load_cfg()
+    mc_cfg = cfg if isinstance(cfg, dict) and "providers" in cfg else load_cfg()
     if not provider_keys(mc_cfg):
         pid, _ = active_provider(mc_cfg)
         return "", ("Chưa có API key. Sang tab 'MathConvert Pro' → nút "
@@ -5557,7 +5827,7 @@ def ai_call(cfg: dict, system: str, user: str, max_tokens=2000) -> tuple:
     mc_cfg = dict(mc_cfg)
     mc_cfg["max_output_tokens"] = max(1000, int(max_tokens))
     try:
-        text = ai_generate(mc_cfg, system, [{"kind": "text", "text": user}])
+        text = ai_generate(mc_cfg, system, [{"kind": "text", "text": user}], stop_check=stop_check)
         return text.strip(), ""
     except Exception as e:
         return "", str(e)
@@ -5704,6 +5974,9 @@ class TikzSettingsDialog(QDialog):
 
         self.ed_prefix = QLineEdit(cfg.get("name_prefix", "T9-TSLG"))
         lay.addRow("Tiền tố tên thống nhất:", self.ed_prefix)
+        self.ed_tools = QLineEdit(cfg.get("tool_dirs", ""))
+        self.ed_tools.setPlaceholderText("Thư mục Poppler/Ghostscript; ngăn cách nhiều thư mục bằng dấu ;")
+        lay.addRow("Thư mục công cụ PDF → ảnh:", self.ed_tools)
 
         lay.addRow(QLabel("<b>Preamble đầy đủ khi biên dịch</b> "
                           "(giống file main — mọi \\usepackage và "
@@ -5761,6 +6034,8 @@ class TikzSettingsDialog(QDialog):
         self.cfg["name_prefix"] = self.ed_prefix.text().strip() or "T9-TSLG"
         self.cfg["user_preamble"] = self.ed_pre.toPlainText()
         self.cfg["full_preamble"] = self.ed_full.toPlainText()
+        self.cfg["tool_dirs"] = self.ed_tools.text().strip()
+        configure_tool_dirs(self.cfg)
         save_json(TZ_CFG_FILE, self.cfg)
 
 
@@ -6189,7 +6464,8 @@ class ScanDialog(QDialog):
             old.finished.connect(
                 lambda o=old: (self._old_workers.remove(o)
                                if o in self._old_workers else None))
-        self.render_worker = RenderWorker(data["code"], dict(self.cfg),
+        render_cfg = dict(self.cfg, _deps=data.get("deps", ""))
+        self.render_worker = RenderWorker(data["code"], render_cfg,
                                           self.cfg.get("thumb_dpi", 110) + 30)
         self.render_worker.done.connect(self._on_rendered)
         self.render_worker.start()
@@ -6199,6 +6475,7 @@ class ScanDialog(QDialog):
             self.preview.set_message("⚠ " + err)
         else:
             self.preview.set_image(png)
+        cleanup_render_output(png)
 
     # ---------------- AI gợi ý ----------------
     def ai_suggest(self):
@@ -6233,7 +6510,10 @@ class ScanDialog(QDialog):
             return
         for row in data:
             try:
-                it = batch[int(row["i"])]
+                idx = row["i"]
+                if type(idx) is not int or not 0 <= idx < len(batch):
+                    continue
+                it = batch[idx]
             except Exception:
                 continue
             if row.get("name"):
@@ -6315,6 +6595,8 @@ class TikzManagerPanel(QWidget):
         self.current_fig = None
         self._build_ui()
         # tự render những hình chưa có ảnh, chạy nền sau khi giao diện đã hiện
+        self.ed_search.textChanged.connect(self._clear_semantic_results)
+        self.chk_ai.toggled.connect(self._clear_semantic_results)
         QTimer.singleShot(1200, self.auto_render_missing)
         self.refresh_list()
 
@@ -6482,6 +6764,10 @@ class TikzManagerPanel(QWidget):
         sc_f5.setContext(Qt.WidgetWithChildrenShortcut)
 
     # ---------------- Danh sách ----------------
+    def _clear_semantic_results(self, *_):
+        self._semantic_ids = None
+        self.refresh_list()
+
     def filtered(self):
         q = self.ed_search.text().strip().lower()
         lop = self.cb_lop.currentText()
@@ -6499,6 +6785,9 @@ class TikzManagerPanel(QWidget):
 
     def refresh_list(self):
         figs = self.filtered()
+        if getattr(self, "_semantic_ids", None) is not None:
+            rank = {fid: i for i, fid in enumerate(self._semantic_ids)}
+            figs = sorted((f for f in figs if f["id"] in rank), key=lambda f: rank[f["id"]])
         self.table.blockSignals(True)
         self.table.setRowCount(len(figs))
         for r, fig in enumerate(figs):
@@ -6531,7 +6820,7 @@ class TikzManagerPanel(QWidget):
             it_lop.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(r, 2, it_lop)
             # --- cột 3: tên bài học ---
-            bai = fig.get("tenbai") or lesson_name(name) or fig.get("dang", "")
+            bai = fig.get("ten_bai") or fig.get("tenbai") or lesson_name(name) or fig.get("dang", "")
             it_bai = QTableWidgetItem(bai)
             it_bai.setToolTip(bai)
             self.table.setItem(r, 3, it_bai)
@@ -6599,6 +6888,7 @@ class TikzManagerPanel(QWidget):
             self._old_workers.append(old)
             old.finished.connect(lambda o=old: self._drop_worker(o))
         self.render_worker = RenderWorker(code, dict(self.cfg))
+        self.render_worker.figure_id = (self.current_fig or {}).get("id")
         self.render_worker.done.connect(self._on_rendered)
         self.render_worker.start()
 
@@ -6610,22 +6900,27 @@ class TikzManagerPanel(QWidget):
             pass
 
     def _on_rendered(self, png, err):
+        worker = self.sender()
+        target_id = getattr(worker, "figure_id", None)
+        target = next((f for f in self.library if f["id"] == target_id), None)
+        current_id = (self.current_fig or {}).get("id")
         try:
-            if err or not png or not os.path.exists(png):
+            # Switching rows while compiling must never overwrite the new row's thumbnail.
+            if target_id != current_id or (worker and worker.code != self.editor.toPlainText().strip()):
+                return
+            if err or not png or not os.path.isfile(png):
                 self.preview.set_message("⚠ " + (err or "Không tạo được ảnh."))
                 return
             self.preview.set_image(png)
-            if self.current_fig is not None:
-                try:
-                    shutil.copyfile(
-                        png, os.path.join(THUMB_DIR,
-                                          self.current_fig["id"] + ".png"))
-                    self.refresh_list()      # cập nhật ảnh trong bảng
-                except Exception:
-                    pass
-        except Exception:
-            self.preview.set_message("⚠ Lỗi khi hiển thị ảnh:\n"
-                                     + traceback.format_exc()[-400:])
+            if target is not None:
+                shutil.copyfile(png, os.path.join(THUMB_DIR, target_id + ".png"))
+                bad = load_bad_figures() - {target_id}
+                save_json(BADFIG_FILE, sorted(bad))
+                self.refresh_list()
+        except Exception as exc:
+            self.preview.set_message("Không lưu được ảnh xem trước: " + str(exc))
+        finally:
+            cleanup_render_output(png)
 
     def add_figure(self):
         dlg = FigureInfoDialog(self, title="Thêm hình mới")
@@ -6779,12 +7074,11 @@ class TikzManagerPanel(QWidget):
 
     def auto_render_missing(self):
         """Mở app xong thì tự render những hình CHƯA có ảnh, chạy nền."""
-        if not self.cfg.get("auto_render", True):
+        if getattr(self.window(), "_closing", False) or not self.cfg.get("auto_render", True):
             return
         bad = load_bad_figures()
         missing = [f for f in self.library
-                   if f["id"] not in bad and
-                   not os.path.exists(os.path.join(THUMB_DIR,
+                   if not os.path.exists(os.path.join(THUMB_DIR,
                                                    f["id"] + ".png"))]
         if not missing:
             return
@@ -6878,6 +7172,8 @@ class TikzManagerPanel(QWidget):
                 data, err = ai_json(cfg, sys_p, user, max_tokens=800)
             except Exception as e:
                 data, err = None, str(e)
+            if err and "Đã dừng" in err:
+                break
             if err or not data:
                 continue
             if isinstance(data, dict):
@@ -6903,15 +7199,19 @@ class TikzManagerPanel(QWidget):
             r = cache.get(code_hash(f.get("code", "")))
             if not isinstance(r, dict):
                 continue
-            lop = r.get("lop")
-            ma = (r.get("ma_bai") or "").strip()
+            try:
+                lop = int(str(r.get("lop", "")).replace("Lớp", "").strip())
+            except ValueError:
+                continue
+            ma = str(r.get("ma_bai") or "").strip()
+            if f"K{lop}_{ma}" not in LESSON_BY_CODE:
+                continue
             if lop:
-                f["lop"] = str(lop)
+                f["lop"] = f"Lớp {lop}"
                 changed = True
             if ma:
                 f["ma_bai"] = ma
-                f["ten_bai"] = r.get("ten_bai") or lesson_name("K%s_%s"
-                                                               % (lop, ma))
+                f["ten_bai"] = lesson_name("K%s_%s" % (lop, ma))
                 f["do_tin"] = r.get("do_tin", "")
                 f["pa_khac"] = ", ".join(r.get("phuong_an_khac") or [])
                 changed = True
@@ -7003,15 +7303,11 @@ class TikzManagerPanel(QWidget):
             return
         if not isinstance(data, list):
             return
-        idxs = {int(i) for i in data if isinstance(i, (int, float))}
-        figs = [self.library[i] for i in sorted(idxs) if 0 <= i < len(self.library)]
-        self.table.setRowCount(len(figs))
-        for r, fig in enumerate(figs):
-            it = QTableWidgetItem(fig.get("name", ""))
-            it.setData(Qt.UserRole, fig)
-            self.table.setItem(r, 0, it)
-            self.table.setItem(r, 1, QTableWidgetItem(fig.get("lop", "")))
-        self.lbl_status.setText(f"• AI tìm thấy {len(figs)} hình phù hợp")
+        idxs = list(dict.fromkeys(i for i in data if type(i) is int and 0 <= i < len(self.library)))
+        self._semantic_ids = [self.library[i]["id"] for i in idxs]
+        self.refresh_list()
+        self.lbl_status.setText(f"• AI tìm thấy {len(idxs)} hình phù hợp")
+
 
 
 # ----------------------------------------------------------------------------
@@ -7226,7 +7522,7 @@ TIKZ_ONLY_HEAD = (
 )
 
 
-class LatexBeautifyWorker(QThread):
+class LatexBeautifyWorker(ManagedThread):
     """Chạy tuần tự các bước đã chọn, mỗi bước một lần gọi API."""
     step = Signal(int, int, str)      # (bước hiện tại, tổng bước, tên bước)
     partial = Signal(str)             # kết quả tạm sau mỗi bước
@@ -7257,7 +7553,7 @@ class LatexBeautifyWorker(QThread):
 
     def _sys_prompt(self, which):
         if which == "chuan_hoa":
-            base = build_system_prompt(self.cfg, "word2latex")  # LATEX_RULES + TikZ
+            base = LATEX_RULES + "\n" + custom_rules_text(self.cfg, "latex")
             # bộ mẫu áp cho cả CHUẨN HÓA: nếu đề có lời giải sẵn thì chuẩn theo mẫu
             return base + ("\n" + self.mau_block if self.mau_block else "") \
                 + self._extra_block()
@@ -7287,30 +7583,26 @@ class LatexBeautifyWorker(QThread):
                 + keep + "\n\n" + content)
 
     def _ai_with_heartbeat(self, which, content, budget, label):
-        """Gọi API trong luồng con, phát nhịp đếm giây để thanh không đứng im."""
         box = {}
-
         def work():
-            box["r"] = ai_call(self.cfg, self._sys_prompt(which),
-                               self._user_prompt(which, content),
-                               max_tokens=budget)
-
+            try:
+                box["r"] = ai_call(self.cfg, self._sys_prompt(which),
+                                   self._user_prompt(which, content), max_tokens=budget,
+                                   stop_check=lambda: self._stop)
+            except Exception as exc:
+                box["r"] = ("", str(exc))
         th = threading.Thread(target=work, daemon=True)
         th.start()
-        t0 = time.time()
+        t0 = time.monotonic()
         while th.is_alive():
-            if self._stop:
-                # không giết được luồng con, nhưng đánh dấu dừng để bỏ kết quả
-                self.heartbeat.emit("Đang dừng...")
-                th.join(timeout=1.0)
-                break
-            self.heartbeat.emit("%s — đang gọi AI... đã chờ %ds"
-                                % (label, int(time.time() - t0)))
-            th.join(timeout=0.5)
-        return box.get("r", ("", "Đã dừng."))
+            self.heartbeat.emit("Đang dừng, chờ yêu cầu hiện tại kết thúc..." if self._stop else
+                                "%s — đã chờ %ds" % (label, int(time.monotonic() - t0)))
+            th.join(timeout=0.3)
+        return box.get("r", ("", "AI không trả kết quả."))
 
     def _counts(self, text):
         """Đếm các phần cần bảo toàn: hình TikZ, lời giải, môi trường bài."""
+        text = mask_tex_comments(text)
         n_hinh = len(extract_tikz_blocks(text))
         n_lg = text.count("\\loigiai")
         n_bai = sum(text.count("\\begin{%s}" % e)
@@ -7332,7 +7624,21 @@ class LatexBeautifyWorker(QThread):
                 return
             self.step.emit(i, total, names[which])
             before = self._counts(cur)
-            text, err = self._ai_with_heartbeat(which, cur, budget, names[which])
+            outputs = []
+            chunks = split_text_chunks(cur, self.cfg.get("chunk_chars", 9000))
+            err = ""
+            for ci, chunk in enumerate(chunks, 1):
+                budget = int(self.cfg.get("max_output_tokens", 65536))
+                text, err = self._ai_with_heartbeat(which, chunk, budget,
+                                                  "%s (%d/%d)" % (names[which], ci, len(chunks)))
+                if err or self._stop:
+                    break
+                text = strip_code_fences(text)
+                if any(a < b for a, b in zip(self._counts(text), self._counts(chunk))):
+                    err = "AI trả thiếu khối nội dung trong một phần tài liệu."
+                    break
+                outputs.append(text)
+            text = "\n".join(outputs)
             if self._stop:
                 self.failed.emit("Đã dừng theo yêu cầu.")
                 return
@@ -7513,6 +7819,9 @@ class LatexBeautifyPage(QWidget):
         self.b_save.clicked.connect(self.save_result)
         head.addWidget(self.b_copy)
         head.addWidget(self.b_save)
+        b_compare = QPushButton("So sánh thay đổi")
+        b_compare.clicked.connect(self.show_comparison)
+        head.addWidget(b_compare)
         ov.addLayout(head)
         self.ed_output = QPlainTextEdit()
         self.ed_output.setReadOnly(True)
@@ -7525,6 +7834,24 @@ class LatexBeautifyPage(QWidget):
         splitter.addWidget(out_box)
         splitter.setSizes([260, 320])
         lay.addWidget(splitter, 1)
+
+    def show_comparison(self):
+        import difflib
+        before = self.ed_input.toPlainText().splitlines(keepends=True)
+        after = self.ed_output.toPlainText().splitlines(keepends=True)
+        diff = "".join(difflib.unified_diff(before, after, fromfile="Ban-goc.tex",
+                                           tofile="Ket-qua.tex"))
+        dialog = QDialog(self)
+        dialog.setWindowTitle("So sánh nội dung trước và sau xử lý")
+        dialog.resize(1000, 700)
+        layout = QVBoxLayout(dialog)
+        view = QPlainTextEdit(diff or "Không có thay đổi.")
+        view.setReadOnly(True)
+        layout.addWidget(view)
+        close = QDialogButtonBox(QDialogButtonBox.Close)
+        close.rejected.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.exec()
 
     # ------------------------------------------------------------------ nguồn
     def _save_rules(self):
@@ -7583,7 +7910,7 @@ class LatexBeautifyPage(QWidget):
         self.bar.setValue(0)
         self.bar.setFormat("Đang chạy... 0/%d" % len(steps))
         self.lb_status.setText("")
-        self.ed_output.setPlainText("")
+        self.ed_output.setPlainText(text)
         self.ed_report.setVisible(False)
         self.ed_report.setPlainText("")
         self._had_warn = False
@@ -7676,8 +8003,7 @@ class LatexBeautifyPage(QWidget):
         if not path.lower().endswith(".tex"):
             path += ".tex"
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
+            export_tex(text, path)
             self.lb_status.setText("Đã lưu: " + path)
         except Exception as e:
             QMessageBox.warning(self, "Lỗi lưu file", str(e))
@@ -8231,7 +8557,7 @@ class FilterPanel(QWidget):
         head.setStyleSheet("font-size:22px; font-weight:bold;")
         main.addWidget(head)
         desc = QLabel(
-            "Nạp một hoặc nhiều file .tex rồi chọn MỘT trong hai cách lọc dưới "
+            "Nạp một hoặc nhiều file .tex rồi chọn MỘT trong ba cách lọc dưới "
             "đây (mỗi tab dùng độc lập). Kết quả gom thành một file .tex tổng "
             "hợp. Câu có lời giải hay chưa đều được lấy như nhau.")
         desc.setObjectName("desc")
@@ -8453,12 +8779,6 @@ class FilterPanel(QWidget):
     def _start_offline(self):
         """Lọc hoàn toàn trên máy — chạy tức thì, không cần worker."""
         bl = getattr(self, "boloc", None)
-        if bl is None or not bl.loaded:
-            QMessageBox.warning(
-                self, "Chưa nạp được bộ lọc",
-                (bl.error if bl else "Chưa nạp bộ lọc.") +
-                "\n\nBạn vẫn có thể dùng tab ① hoặc tab ③.")
-            return
         lops = [L for L, cb in self.chk_lop.items() if cb.isChecked()]
         mucs = [b for b, cb in self.chk_muc.items() if cb.isChecked()]
         ctx = [self.list_ctx.item(i).data(Qt.UserRole)
@@ -8466,7 +8786,7 @@ class FilterPanel(QWidget):
                if self.list_ctx.item(i).isSelected()]
         try:
             res = filter_offline(
-                list(self.questions), bl,
+                [dict(q) for q in self.questions], bl,
                 lops=lops or None, mucs=mucs or None,
                 kw_extra=self.ed_kw.text().strip(),
                 need_thucte=self.cb_thucte.isChecked(),
@@ -8739,6 +9059,8 @@ class FilterPanel(QWidget):
                 f"không cần key.")
             return
 
+        self.result = []
+        self._fill_table([])
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
         self.bar.setRange(0, 0)
@@ -8844,8 +9166,7 @@ class FilterPanel(QWidget):
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self._result_tex())
+            export_tex(self._result_tex(), path)
         except Exception as e:
             QMessageBox.critical(self, "Lỗi ghi file", str(e))
             return
@@ -8896,9 +9217,8 @@ class MainWindow(QMainWindow):
 
     def _on_tab_changed(self, idx):
         # sang tab TikZ thì cập nhật lại nhãn API (key có thể vừa đổi)
-        if idx == 0:
-            self.panel_mc.cfg = load_cfg()
-            self.panel_mc._refresh_provider_tag()
+        self.panel_mc.cfg = load_cfg()
+        self.panel_mc._refresh_provider_tag()
 
     def _first_run_hint(self):
         QMessageBox.information(
@@ -8920,6 +9240,7 @@ class MainWindow(QMainWindow):
                           for name in ("render_worker", "thumb_worker", "auto_worker"))
         candidates.extend(getattr(tz, "_old_workers", []))
         candidates.extend(self.findChildren(QThread))
+        candidates.extend(list(_RUNNING_THREADS))
         active = []
         for worker in candidates:
             if worker is not None and worker not in active:
@@ -8933,6 +9254,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev):
         workers = self._active_workers()
         if not workers:
+            cleanup_render_dirs()
             ev.accept()
             return
         ev.ignore()
@@ -9042,4 +9364,11 @@ def _run_safely():
 
 
 if __name__ == "__main__":
-    _run_safely()
+    if len(sys.argv) == 3 and sys.argv[1] == "--word-to-pdf-worker":
+        from word_bridge import export_job
+        export_job(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--self-test":
+        from diagnostics import run
+        sys.exit(run(sys.modules[__name__], sys.argv[2]))
+    else:
+        _run_safely()
