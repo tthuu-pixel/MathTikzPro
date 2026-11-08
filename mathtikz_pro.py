@@ -192,7 +192,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_NAME = 'MathTikzPro 0.3.3 — Mr.Huu'
+APP_NAME = 'MathTikzPro 0.4.0 — Mr.Huu'
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -4972,7 +4972,7 @@ def compile_tikz(code: str, cfg: dict, dpi: int = None) -> tuple:
     try:
         dpi = dpi or cfg.get("dpi", 200)
         body = code.strip()
-        if "\\begin{tikzpicture}" not in body:
+        if not cfg.get("_fragment_mode") and "\\begin{tikzpicture}" not in body:
             body = "\\begin{tikzpicture}\n" + body + "\n\\end{tikzpicture}"
         full = (cfg.get("full_preamble") or "").strip()
         extra = (cfg.get("user_preamble") or "").strip()
@@ -7794,6 +7794,8 @@ class MainWindow(QMainWindow):
         self.panel_mc = MathConvertPanel(self)
         self.panel_tz = TikzManagerPanel(self)
         self.panel_mau = MauTrinhBayPanel(self)
+        from a2tex_ui import A2TexPanel
+        self.panel_a2 = A2TexPanel(ui_api(), self)
         ui_layout.shell(self, ui_api())
 
     def navigate(self, index):
@@ -7802,12 +7804,12 @@ class MainWindow(QMainWindow):
             self.pages.setCurrentIndex(0)
             self.panel_mc.switch_page(index)
         else:
-            self.pages.setCurrentIndex(1 if index == 5 else 2)
+            self.pages.setCurrentIndex(index - 4)
             if index == 5:
                 self.panel_tz.reload_external()
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
-        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày"]
+        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày", "A2Tex-Pro"]
         self.breadcrumb.setText(sections[index])
 
     def _on_tab_changed(self, idx):

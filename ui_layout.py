@@ -257,11 +257,12 @@ def shell(window,m):
     nav=QVBoxLayout(sidebar);nav.setContentsMargins(17,20,17,16);nav.setSpacing(5)
     brandrow=QHBoxLayout();logo=QLabel();logo.setPixmap(raster_svg(APP_SVG,42));brandrow.addWidget(logo)
     brandtext=QVBoxLayout();brand=QLabel('Math<span style="color:#FFE484">TikZ</span>');brand.setObjectName('brand');brand.setMinimumHeight(30);brandtext.addWidget(brand)
-    sub=QLabel('Không gian tài liệu Toán');sub.setObjectName('desc');sub.setMinimumHeight(20);brandtext.addWidget(sub);brandrow.addLayout(brandtext);nav.addLayout(brandrow);nav.addSpacing(20)
+    sub=QLabel('Không gian tài liệu Toán');sub.setObjectName('desc');sub.setMinimumHeight(20);brandtext.addWidget(sub);brandrow.addLayout(brandtext);nav.addLayout(brandrow);nav.addSpacing(5)
     window.nav_buttons=[]
     entries=[('CHUYỂN ĐỔI',[('Ảnh, PDF → LaTeX','latex'),('Ảnh, PDF → Word','word'),('Word → LaTeX','file')]),
              ('CHUẨN HÓA',[('Chuẩn hóa code Word','normalize'),('Chuẩn hóa code LaTeX','code')]),
-             ('THƯ VIỆN',[('Dữ liệu hình TikZ','library'),('Code mẫu','template')])]
+             ('THƯ VIỆN',[('Dữ liệu hình TikZ','library'),('Code mẫu','template')]),
+             ('A2TEX-PRO',[('A2Tex-Pro','code')])]
     index=0
     for group,items in entries:
         label=QLabel(group);label.setObjectName('navGroup');nav.addWidget(label)
@@ -269,12 +270,12 @@ def shell(window,m):
             b=button(text,glyph=key);b.setObjectName('navItem');b.setCheckable(True)
             b.clicked.connect(lambda checked=False,i=index:window.navigate(i));nav.addWidget(b);window.nav_buttons.append(b)
             index+=1
-        nav.addSpacing(10)
+        nav.addSpacing(5)
     nav.addStretch()
     nav.addWidget(window.panel_mc.lb_provider)
     nav.addWidget(button('Quy tắc bổ sung',window.panel_mc.open_rules,'wand'))
     nav.addWidget(button('Cài đặt & API',window.panel_mc.open_settings,'settings'))
-    footer=QLabel('Mr.Huu · 0.3.3');footer.setObjectName('desc');nav.addWidget(footer)
+    footer=QLabel('Mr.Huu · 0.4.0');footer.setObjectName('desc');nav.addWidget(footer)
     outer.addWidget(sidebar)
     right=QWidget();right_layout=QVBoxLayout(right);right_layout.setContentsMargins(0,0,0,0);right_layout.setSpacing(0)
     top=QWidget();top.setObjectName('topbar');top_layout=QHBoxLayout(top);top_layout.setContentsMargins(28,17,28,17)
@@ -282,9 +283,9 @@ def shell(window,m):
     badge=QLabel('Dữ liệu trên máy');badge.setObjectName('badge');top_layout.addWidget(badge);right_layout.addWidget(top)
     content=QWidget();body=QVBoxLayout(content);body.setContentsMargins(28,25,28,22)
     window.pages=QStackedWidget();window.tabs=window.pages
-    for page in (window.panel_mc,window.panel_tz,window.panel_mau):window.pages.addWidget(page)
+    for page in (window.panel_mc,window.panel_tz,window.panel_mau,window.panel_a2):window.pages.addWidget(page)
     body.addWidget(window.pages);right_layout.addWidget(content,1);outer.addWidget(right,1)
     window.setCentralWidget(container);window.navigate(0)
-    for i in range(7):QShortcut(QKeySequence('Ctrl+'+str(i+1)),window,activated=lambda i=i:window.navigate(i))
-    QShortcut(QKeySequence('Ctrl+Tab'),window,activated=lambda:window.navigate((window.active_nav+1)%7))
+    for i in range(8):QShortcut(QKeySequence('Ctrl+'+str(i+1)),window,activated=lambda i=i:window.navigate(i))
+    QShortcut(QKeySequence('Ctrl+Tab'),window,activated=lambda:window.navigate((window.active_nav+1)%8))
     polish(window)

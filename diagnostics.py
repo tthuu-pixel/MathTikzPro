@@ -35,14 +35,18 @@ def run(app_module, report_file):
     window = m.MainWindow()
     window.show()
     app.processEvents()
-    result = {'sections': window.pages.count(), 'navigation_items': len(window.nav_buttons),
+    window.navigate(7)
+    window.panel_a2.tabs.setCurrentIndex(1)
+    app.processEvents()
+    result = {'a2tex_tabs':window.panel_a2.tabs.count(),'a2tex_tools':window.panel_a2.tikz_grid.count(),'sections': window.pages.count(), 'navigation_items': len(window.nav_buttons),
               'filter_removed': not hasattr(window, 'panel_fl'), 'visible': window.isVisible()}
     window.grab().save(str(report.with_suffix('.png')))
     m.QTimer.singleShot(100, window.close)
     m.QTimer.singleShot(5000, app.quit)
     app.exec()
     result['closed'] = not window.isVisible()
-    result['passed'] = (result['sections'] == 3 and result['navigation_items'] == 7
+    result['passed'] = (result['sections'] == 4 and result['navigation_items'] == 8
+                        and result['a2tex_tabs']==5 and result['a2tex_tools']==63
                         and result['filter_removed'] and result['visible'] and result['closed'])
     report.write_text(json.dumps(result, indent=2), encoding='utf-8')
     return 0 if result['passed'] else 1

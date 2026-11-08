@@ -142,3 +142,21 @@ vẫn có trong lịch sử Git để đối chiếu.
 - [Gemini generation API](https://ai.google.dev/api/generate-content)
 - [DeepSeek vision](https://api-docs.deepseek.com/guides/vision/)
 
+
+
+## 0.4.0 — A2Tex-Pro
+
+- Khu vực độc lập sau Thư viện, 5 tab native; dùng chung API và bộ TeX cài trên máy.
+- Công cụ LaTeX xử lý vùng chọn/toàn bộ và clipboard độc lập trong một lần bấm;
+  có Undo/Redo. Bảo vệ TikZ, comment, verbatim và text trong công thức.
+- Công thức đối xứng, vị tự, phép quay, chân chiếu, trọng tâm/trực tâm dùng TikZ calc.
+  10 danh mục, 3 hàng công cụ, không có nút trống. Mẫu thêm ngoài 1A1–1A10 do
+  người dùng cho phép lựa chọn theo danh mục. Không khẳng định 600 mẫu đã được
+  biên dịch thành công trên mọi phiên bản TeX; cần kiểm tra hình theo dữ kiện riêng.
+- Chuẩn hóa đề không cắt câu theo preset; chỉ báo lệch số lượng. Tách TS10 báo đề thiếu câu.
+- Lưu dự án có phiên bản và kiểm tra kiểu; không đưa cấu hình providers/key vào dự án.
+- Đổi tên chỉ ghi bản sao trong ZIP; file gốc không bị ghi/xóa. CSV có BOM và phòng công thức.
+- 4 kiểu main là mẫu article chỉnh được vì đặc tả không kèm class/style gốc.
+- Kiểm thử AI dùng giả lập, không phát sinh yêu cầu API trả phí. Bộ TeX trên máy
+  bị môi trường chạy lệnh chặn (WinError 623); không coi kiểm thử render giả lập là
+  xác nhận biên dịch thực tế. Installer được kiểm tra khởi động riêng trên Windows CI.
