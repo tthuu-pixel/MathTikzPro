@@ -78,3 +78,7 @@ class A2TexCoreTests(unittest.TestCase):
     def test_raw_tikz_is_wrapped_but_mixed_text_is_not(self):
         body,_=preview_source(r'\draw (0,0)--(1,1);',{});self.assertIn(r'\begin{tikzpicture}',body)
         body,_=preview_source('Text $x$',{});self.assertEqual(body,'Text $x$')
+
+    def test_comment_removal_keeps_technical_line_join(self):
+        text=r'\newcommand{\test}{a% explanation'+'\nb}'
+        self.assertEqual(clean_comments(text),r'\newcommand{\test}{a%'+'\nb}')

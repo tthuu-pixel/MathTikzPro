@@ -114,7 +114,7 @@ def remove_comments(text):
         if re.search(r'\\begin\{(?:ex|bt|vd)\}\s*$',prefix) and re.match(r'%\s*\[[^\]]+\]',comment):preserve=True
         # Literal/verbatim percent signs remain visible to the masker as spaces;
         # restore complete verbatim regions below instead of treating them as comments.
-        out.append(raw if preserve else prefix.rstrip()+('\n' if raw.endswith('\n') else ''))
+        out.append(raw if preserve else (prefix+'%' if prefix.strip() else '')+('\n' if raw.endswith('\n') else ''))
     result=''.join(out)
     # Process normal ranges only: verbatim/inline verb are handled independently.
     return result

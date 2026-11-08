@@ -97,6 +97,12 @@ class RedesignTests(unittest.TestCase):
             parts=ai.call_args.args[2];self.assertEqual(parts[0]['kind'],'image');self.assertEqual(parts[0]['mime'],'image/png')
         self.assertIn('OCR result',panel.tikz.toPlainText())
 
+    def test_a2tex_invalid_clipboard_does_not_block_valid_editor(self):
+        panel=self.window.panel_a2;self.window.navigate(7)
+        panel.latex.setPlainText('Câu 1. Q\nA. 1\nB. 2\nC. 3\nD. 4')
+        self.app.clipboard().setText('not a multiple choice question');panel.transform('A2')
+        self.assertIn(r'\choice',panel.latex.toPlainText());self.assertEqual(self.app.clipboard().text(),'not a multiple choice question')
+
     def test_navigation_is_merged_and_filter_removed(self):
         self.assertEqual(len(self.window.nav_buttons),8)
         self.assertEqual(self.window.panel_mc.stack.count(),5)

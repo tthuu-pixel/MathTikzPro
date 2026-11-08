@@ -190,12 +190,15 @@ class A2TexPanel(QWidget):
             cursor=self.latex.textCursor();selected=cursor.selectedText().replace('\u2029','\n');source=selected if cursor.hasSelection() else self.latex.toPlainText()
             options={'add_break':self.add_break.isChecked(),'remove_id':self.remove_id.isChecked(),'columns':self.columns.value(),'style':self.list_style.currentText(),'environment':self.environment.currentText()}
             transformed=core.apply_tool(source,code,**options)
-            clip=QApplication.clipboard().text();clip_result=core.apply_tool(clip,code,**options) if self.dual.isChecked() and clip.strip() else None
+            clip=QApplication.clipboard().text();clip_result=None;clip_error=''
+            if self.dual.isChecked() and clip.strip():
+                try:clip_result=core.apply_tool(clip,code,**options)
+                except ValueError as exc:clip_error=' Clipboard giữ nguyên: '+str(exc)
             cursor.beginEditBlock()
             if not cursor.hasSelection():cursor.select(QTextCursor.Document)
             cursor.insertText(transformed);cursor.endEditBlock()
             if clip_result is not None:QApplication.clipboard().setText(clip_result)
-            self.notify('Đã áp dụng '+code+' · Có thể Hoàn tác để trở về mã trước đó.')
+            self.notify('Đã áp dụng '+code+' · Có thể Hoàn tác để trở về mã trước đó.'+clip_error)
         self.guarded(operation)
     def tikz_tab(self):
         layout=self.tab('Biên tập TikZ')
