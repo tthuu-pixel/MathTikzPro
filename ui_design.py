@@ -43,15 +43,7 @@ PATHS = {
     'geometry': '<path d="M12 3L3 20H21Z M6 15H10V20"/><circle cx="12" cy="3" r="1"/>',
 }
 
-APP_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-<defs><linearGradient id="b" x2="1" y2="1"><stop stop-color="#3264DE"/><stop offset="1" stop-color="#163CA7"/></linearGradient></defs>
-<rect x="2" y="2" width="124" height="124" rx="28" fill="url(#b)"/>
-<path d="M34 16H76L100 40V104A9 9 0 0 1 91 113H34A9 9 0 0 1 25 104V25A9 9 0 0 1 34 16Z" fill="#FFFFFF"/>
-<path d="M76 16V32A8 8 0 0 0 84 40H100Z" fill="#FFE076"/>
-<path d="M48 58L36 70L48 82 M78 58L90 70L78 82" fill="none" stroke="#234DB8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M68 53L57 88" fill="none" stroke="#DFAB28" stroke-width="7" stroke-linecap="round"/>
-</svg>'''
-
+APP_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="b" x2="1" y2="1"><stop stop-color="#204EAB"/><stop offset="1" stop-color="#122A60"/></linearGradient></defs><rect x="2" y="2" width="124" height="124" rx="29" fill="url(#b)"/><path d="M30 94V29M30 94H99" fill="none" stroke="#82B9F4" stroke-width="6" stroke-linecap="round"/><path d="M35 83C54 80 47 43 83 38" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/><path d="M78 32L90 44L105 23Q109 17 103 13Q97 10 94 15Z" fill="#FFE28B"/><circle cx="35" cy="83" r="6" fill="#FFE28B"/></svg>'''
 
 
 def svg(name, color='#F0F5FF'):

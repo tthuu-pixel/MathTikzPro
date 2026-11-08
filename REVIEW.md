@@ -1,6 +1,6 @@
 # Sửa hiển thị ảnh 0.3.3 — 08/11/2026
 
-- Đổi icon chương trình sang tài liệu và dấu mã lệnh; áp dụng cho EXE, bộ cài,
+- Đổi icon chương trình sang bút và đường cong (mẫu B được người dùng chọn); áp dụng cho EXE, bộ cài,
   cửa sổ và shortcut để phân biệt với icon hình học tam giác.
 - Vẽ ảnh vào hình chữ nhật đích rõ ràng theo tọa độ giao diện, tránh ảnh thu nhỏ
   và lệch khi Windows dùng mức phóng đại 125%, 150% hoặc 200%.
