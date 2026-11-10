@@ -21,6 +21,7 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path -LiteralPath './dist/MathTikzPro/_internal/assets/app.ico')) { throw 'Shortcut icon is missing from the package' }
+          if (Test-Path -LiteralPath './dist/MathTikzPro/_internal/icuuc.dll') { throw 'Unexpected app-local ICU DLL shadows the Windows ICU runtime' }
           $report = Join-Path $PWD 'build/smoke-packaged.json'
           $appProcess = Start-Process -FilePath './dist/MathTikzPro/MathTikzPro.exe' -ArgumentList @('--self-test', $report) -PassThru -WindowStyle Hidden
           if (-not $appProcess.WaitForExit(60000)) { $appProcess.Kill(); throw 'Packaged application startup timed out' }
@@ -34,14 +35,14 @@ jobs:
           if (-not (Test-Path -LiteralPath $compiler)) { choco install innosetup --no-progress -y }
           & $compiler '/Odist' installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-          $installer = Get-Item './dist/MathTikzPro-Setup-0.4.2.exe'
+          $installer = Get-Item './dist/MathTikzPro-Setup-0.4.3.exe'
           $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.4.2.txt' -Encoding ascii
+          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.4.3.txt' -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: MathTikzPro-0.4.2-setup
+          name: MathTikzPro-0.4.3-setup
           path: |
-            dist/MathTikzPro-Setup-0.4.2.exe
-            dist/SHA256SUMS-0.4.2.txt
+            dist/MathTikzPro-Setup-0.4.3.exe
+            dist/SHA256SUMS-0.4.3.txt
             build/smoke-packaged.json
           if-no-files-found: error

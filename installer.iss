@@ -1,4 +1,4 @@
-#define AppVersion "0.4.2"
+#define AppVersion "0.4.3"
 #ifndef BuildDir
 #define BuildDir "dist\MathTikzPro"
 #endif
@@ -12,12 +12,16 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..
-OutputBaseFilename=MathTikzPro-Setup-0.4.2
+OutputBaseFilename=MathTikzPro-Setup-0.4.3
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\_internal\assets\app.ico
+[InstallDelete]
+; Remove incompatible ICU files shipped by older local builds.
+Type: files; Name: "{app}\_internal\icuuc.dll"
+Type: files; Name: "{app}\_internal\icudt78.dll"
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]

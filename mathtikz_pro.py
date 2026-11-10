@@ -82,6 +82,14 @@ try:
         QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
         QVBoxLayout, QWidget)
 except ImportError as e:
+    if getattr(sys, "frozen", False):
+        _fatal_msgbox(
+            "MathTikzPro — lỗi khởi động",
+            "Không nạp được thư viện Qt đi kèm bộ cài. "
+            "Hãy tải và chạy lại bộ cài mới nhất từ GitHub Releases.\n\n"
+            f"Chi tiết lỗi: {e}",
+        )
+        sys.exit(1)
     _fatal_msgbox(
         "MathTikzPro — thiếu thư viện",
         "Chưa cài được PySide6 (giao diện Qt).\n\n"
@@ -192,7 +200,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 APP_NAME = f"MathTikzPro {APP_VERSION} — Mr.Huu"
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
