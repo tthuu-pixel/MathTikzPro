@@ -34,14 +34,14 @@ jobs:
           if (-not (Test-Path -LiteralPath $compiler)) { choco install innosetup --no-progress -y }
           & $compiler '/Odist' installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-          $installer = Get-Item './dist/MathTikzPro-Setup-0.4.1.exe'
+          $installer = Get-Item './dist/MathTikzPro-Setup-0.4.2.exe'
           $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.4.1.txt' -Encoding ascii
+          "$digest  $($installer.Name)" | Set-Content './dist/SHA256SUMS-0.4.2.txt' -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: MathTikzPro-0.4.1-setup
+          name: MathTikzPro-0.4.2-setup
           path: |
-            dist/MathTikzPro-Setup-0.4.1.exe
-            dist/SHA256SUMS-0.4.1.txt
+            dist/MathTikzPro-Setup-0.4.2.exe
+            dist/SHA256SUMS-0.4.2.txt
             build/smoke-packaged.json
           if-no-files-found: error

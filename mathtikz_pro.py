@@ -192,7 +192,8 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_NAME = 'MathTikzPro 0.4.1 — Mr.Huu'
+APP_VERSION = "0.4.2"
+APP_NAME = f"MathTikzPro {APP_VERSION} — Mr.Huu"
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -3079,6 +3080,10 @@ class SettingsDialog(QDialog):
         compiler.clicked.connect(lambda: self.parent().window().panel_tz.open_settings())
         lay.addRow("TikZ:", compiler)
 
+        updates = QPushButton("Cập nhật ứng dụng")
+        updates.clicked.connect(self.open_updates)
+        lay.addRow("Phiên bản:", updates)
+
         # Hàng nút Lưu/Hủy CỐ ĐỊNH dưới cùng (ngoài vùng cuộn)
         btns = QDialogButtonBox(
             QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -3362,6 +3367,78 @@ class SettingsDialog(QDialog):
         super().accept()
 
     # ----- kiểm tra kết nối từng key -----
+    def open_updates(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from app_updates import RELEASES_URL, check_update
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Cập nhật MathTikzPro")
+        dialog.setMinimumWidth(460)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"Phiên bản đang dùng: {APP_VERSION}"))
+        hint = QLabel(
+            "Mở GitHub để xem và tải bản cài bằng tài khoản đã đăng nhập. "
+            "Để so sánh phiên bản ngay trong app, dùng token GitHub có quyền Contents: Read trên repo."
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        token = QLineEdit()
+        token.setEchoMode(QLineEdit.Password)
+        token.setPlaceholderText("Token GitHub (tùy chọn, dùng một lần)")
+        layout.addWidget(token)
+        status = QLabel("")
+        status.setWordWrap(True)
+        layout.addWidget(status)
+        check = QPushButton("Kiểm tra phiên bản")
+        releases = QPushButton("Mở bản phát hành trên GitHub")
+        download = QPushButton("Tải bộ cài")
+        download.hide()
+        layout.addWidget(check)
+        layout.addWidget(releases)
+        layout.addWidget(download)
+        download_url = ""
+
+        def open_link(url):
+            if not QDesktopServices.openUrl(QUrl(url)):
+                status.setText("Không mở được trình duyệt. Hãy mở trang bản phát hành GitHub.")
+
+        def check_now():
+            nonlocal download_url
+            download_url = ""
+            download.hide()
+            status.clear()
+            credential = token.text().strip()
+            token.clear()
+            if not credential:
+                status.setText("Repo riêng tư cần token để so sánh phiên bản trong app. Bạn có thể xem ngay trên GitHub.")
+                return
+
+            def check_in_background(cancelled, progress):
+                progress("Đang kiểm tra bản phát hành trên GitHub...")
+                return check_update(APP_VERSION, credential, cancelled)
+
+            try:
+                result = gui_background_call(check_in_background)
+            except StopRequested:
+                status.setText("Đã dừng kiểm tra.")
+                return
+            except ValueError as error:
+                status.setText(str(error))
+                return
+            if result is None:
+                status.setText("Phiên bản hiện tại đã là bản mới nhất có bộ cài.")
+                return
+            version, download_url, preview = result
+            label = " (bản thử nghiệm)" if preview else ""
+            status.setText(f"Có bản {version}{label}. Hãy đóng MathTikzPro trước khi chạy bộ cài.")
+            download.show()
+
+        check.clicked.connect(check_now)
+        releases.clicked.connect(lambda: open_link(RELEASES_URL))
+        download.clicked.connect(lambda: open_link(download_url))
+        dialog.exec()
+
     def test_connection(self):
         self._stash_fields()
         keys = self._store[self._pid]["api_keys"]
