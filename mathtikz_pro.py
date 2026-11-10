@@ -192,7 +192,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_NAME = 'MathTikzPro 0.4.0 — Mr.Huu'
+APP_NAME = 'MathTikzPro 0.4.1 — Mr.Huu'
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
 
@@ -921,7 +921,6 @@ def _call_anthropic(pcfg, cfg, system_prompt, parts, timeout):
     body = {
         "model": pcfg["model"],
         "max_tokens": min(int(cfg.get("max_output_tokens", 65536)), 32000),
-        "temperature": float(cfg.get("temperature", 0.1)),
         "system": system_prompt,
         "messages": [{"role": "user", "content": content}],
     }
@@ -3401,8 +3400,7 @@ class SettingsDialog(QDialog):
         else:
             QMessageBox.critical(
                 self, "Kiểm tra kết nối thất bại",
-                body + "\n\nKhông key nào dùng được. Kiểm tra lại key, "
-                "hoặc thử nhà cung cấp khác.")
+                body + "\n\nXem lỗi ở từng dòng để kiểm tra key, model hoặc cấu hình API.")
 
     def apply(self):
         self._stash_fields()

@@ -108,6 +108,17 @@ class FullReviewTests(unittest.TestCase):
                 with self.assertRaises(m.ApiError):
                     call(pcfg, cfg, 'system', [{'kind':'text','text':'input'}], 10)
 
+    def test_anthropic_omits_deprecated_temperature(self):
+        cfg = self.config('anthropic')
+        cfg['providers']['anthropic']['model'] = 'claude-sonnet-5-5'
+        response = Mock(status_code=200, json=lambda: {
+            'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': 'OK'}],
+        })
+        with patch.object(m.requests, 'post', return_value=response) as post:
+            result = m.ai_generate(cfg, 'system', [{'kind': 'text', 'text': 'input'}])
+        self.assertEqual(result, 'OK')
+        self.assertNotIn('temperature', post.call_args.kwargs['json'])
+
     def test_openai_output_budget_is_sent(self):
         cfg = self.config()
         cfg['max_output_tokens'] = 1234
