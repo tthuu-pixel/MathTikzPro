@@ -106,8 +106,17 @@ except ImportError:
     requests = None
 
 try:
-    from pypdf import PdfReader, PdfWriter
+    import PIL
+    PIL.__version__
 except ImportError:
+    pass
+except AttributeError:
+    # A stale PIL folder left by an older install is not a usable Pillow; hide it so pypdf starts.
+    sys.modules["PIL"] = None
+
+try:
+    from pypdf import PdfReader, PdfWriter
+except Exception:
     PdfReader = PdfWriter = None
 
 try:

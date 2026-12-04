@@ -19,9 +19,9 @@ WizardStyle=modern
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\_internal\assets\app.ico
 [InstallDelete]
-; Remove incompatible ICU files shipped by older local builds.
-Type: files; Name: "{app}\_internal\icuuc.dll"
-Type: files; Name: "{app}\_internal\icudt78.dll"
+; Start from a clean runtime: files left by older builds (ICU DLLs, a stale PIL folder)
+; break startup. User data lives in %USERPROFILE%\.mathtikz_pro, not here.
+Type: filesandordirs; Name: "{app}\_internal"
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
