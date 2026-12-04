@@ -92,7 +92,7 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual(panel.stack.currentIndex(),1)
         self.assertFalse(panel._editor_dialog.isVisible())
         rect=panel.grid.visualItemRect(panel.grid.item(0))
-        self.assertGreaterEqual(rect.width(),200)
+        self.assertGreaterEqual(rect.width(),140)
         self.assertGreaterEqual(rect.height(),240)
         self.assertIsNotNone(panel.editor)
         self.assertEqual(panel.table.columnCount(),4)
@@ -127,6 +127,41 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual(len(saved),1)
         self.assertFalse(saved[0].get('_external',False))
         self.assertEqual(saved[0]['code'],'edited copy')
+
+    def test_saving_drive_figure_twice_keeps_a_single_card(self):
+        panel=self.window.panel_tz
+        original={'id':'drive_dup','name':'Xe','code':'original','_external':True}
+        panel._external_loaded([original],[])
+        for text in ('first edit','second edit'):
+            panel._load_fig(original)
+            panel.editor.setPlainText(text)
+            panel.save_current_code()
+        saved=m.load_library()
+        self.assertEqual(len(saved),1)
+        self.assertEqual(saved[0]['source_id'],'drive_dup')
+        self.assertEqual(saved[0]['code'],'second edit')
+        self.assertEqual(panel.grid.count(),1)
+        self.assertEqual([f['id'] for f in panel.filtered()],[saved[0]['id']])
+
+    def test_gallery_sort_modes(self):
+        figs=[{'id':'a','name':'Bàn','created':'2026-01-05 10:00','chu_de':'Trụ','lop':'Lớp 9'},
+              {'id':'b','name':'Áo','created':'2026-03-01T08:00:00Z','chu_de':'Cầu','lop':'Lớp 7'},
+              {'id':'c','name':'Cột','created':'','chu_de':'','lop':''}]
+        order=lambda mode:[f['id'] for f in m.sort_figures(figs,mode)]
+        self.assertEqual(order('Mới nhất'),['b','a','c'])
+        self.assertEqual(order('Cũ nhất'),['a','b','c'])
+        self.assertEqual(order('Tên A → Z'),['b','a','c'])
+        self.assertEqual(order('Tên Z → A'),['c','a','b'])
+        self.assertEqual(order('Theo chủ đề'),['b','a','c'])
+        self.assertEqual(order('Theo khối lớp'),['b','a','c'])
+
+    def test_gallery_column_choice_sets_cards_per_row(self):
+        panel=self.window.panel_tz;self.window.navigate(5);self.app.processEvents()
+        grid=panel.grid;grid.resize(1400,700);self.app.processEvents()
+        for columns in m.GALLERY_COLUMNS:
+            panel.cb_cols.setCurrentText(f'{columns} hình');self.app.processEvents()
+            self.assertEqual((grid.viewport().width()-4)//grid.gridSize().width(),columns)
+        self.assertEqual(panel.cfg['gallery_columns'],8)
 
     def test_editor_saves_all_metadata_fields(self):
         panel=self.window.panel_tz

@@ -4518,6 +4518,37 @@ THUMB_ROW_H = 104      # chiều cao mỗi dòng để ảnh đủ rõ
 
 LOP_LIST = ["Lớp 6", "Lớp 7", "Lớp 8", "Lớp 9", "Lớp 10", "Lớp 11", "Lớp 12", "Khác"]
 LOAI_LIST = ["Đại số", "Hình học", "Thực tế", "Khác"]
+SORT_MODES = ["Mới nhất", "Cũ nhất", "Tên A → Z", "Tên Z → A", "Theo chủ đề", "Theo khối lớp"]
+GALLERY_COLUMNS = (6, 7, 8)
+DEFAULT_SORT = "Tên A → Z"
+
+
+def _figure_date(fig):
+    digits = "".join(re.findall(r"\d", str(fig.get("created") or "")))[:14]
+    return digits.ljust(14, "0") if len(digits) >= 8 else ""
+
+
+def _figure_grade(fig):
+    found = re.search(r"\d+", str(fig.get("lop") or ""))
+    return int(found.group()) if found else 99
+
+
+def sort_figures(figures, mode):
+    """Order gallery figures; ties and missing values fall back to the name."""
+    from external_library import search_text
+    name = lambda f: search_text(f.get("name", ""))
+    if mode in ("Mới nhất", "Cũ nhất"):
+        dated = sorted((f for f in figures if _figure_date(f)), key=name)
+        dated.sort(key=_figure_date, reverse=mode == "Mới nhất")
+        return dated + sorted((f for f in figures if not _figure_date(f)), key=name)
+    if mode == "Tên Z → A":
+        return sorted(figures, key=name, reverse=True)
+    if mode == "Theo chủ đề":
+        topic = lambda f: search_text(f.get("chu_de") or f.get("dang") or f.get("nhom") or "")
+        return sorted(figures, key=lambda f: (not topic(f), topic(f), name(f)))
+    if mode == "Theo khối lớp":
+        return sorted(figures, key=lambda f: (_figure_grade(f), name(f)))
+    return sorted(figures, key=name)
 DANG_LIST = ["Khác", "Đồ thị", "Thống kê", "Đường tròn", "Tam giác", "Hình thang",
              "Nón", "Nón-Đo chiều cao", "Cầu", "Trụ", "Đo chiều cao", "Đối xứng"]
 
@@ -6328,11 +6359,17 @@ class TikzManagerPanel(QWidget):
             QMessageBox.warning(self._editor_dialog,'Chưa đủ thông tin','Nhập tên hình và mã TikZ trước khi lưu.')
             return
         old=self.current_fig
-        fresh=old is None or old.get('_external')
-        fig={k:v for k,v in (old or {}).items() if not k.startswith('_')}
+        source=None
+        if old is not None and old.get('_external'):
+            # A Drive figure is edited through one local copy; saving again updates that copy.
+            source=old
+            old=next((f for f in self.library if not f.get('_external') and f.get('source_id')==source.get('id')),None)
+        fresh=old is None
+        fig={k:v for k,v in (old or source or {}).items() if not k.startswith('_')}
         if fresh:
             fig['id']=new_id()
             fig['created']=time.strftime('%Y-%m-%d %H:%M')
+            if source is not None:fig['source_id']=source['id']
         fig.update(metadata);fig['deps']=fig.get('deps',getattr(self,'_draft_deps',''));fig['code']=code;fig['tenbai']=metadata['chu_de'];fig['dang']=metadata['chu_de']
         updated=[entry for entry in self.library if entry.get('id')!=fig['id']]+[fig]
         try:
@@ -6350,6 +6387,9 @@ class TikzManagerPanel(QWidget):
         if getattr(self,'_preview_code',None)==code:
             data=self._preview_bytes()
             if data:atomic_bytes(Path(THUMB_DIR)/(fig['id']+'.png'),data)
+        elif fresh and source is not None and source.get('code','').strip()==code:
+            try:shutil.copyfile(os.path.join(THUMB_DIR,source['id']+'.png'),os.path.join(THUMB_DIR,fig['id']+'.png'))
+            except OSError:pass
         self.refresh_list();self._editor_dialog.setWindowTitle(fig['name'])
         self.lbl_status.setText('Đã lưu vào ngân hàng riêng trên máy.')
 
@@ -6363,7 +6403,10 @@ class TikzManagerPanel(QWidget):
         lop = self.cb_lop.currentText()
         loai = self.cb_loai.currentText()
         out = []
-        for fig in sorted(self.library, key=lambda x: x.get("name", "").lower()):
+        overridden = {f.get("source_id") for f in self.library if not f.get("_external") and f.get("source_id")}
+        for fig in self.library:
+            if fig.get("_external") and fig.get("id") in overridden:
+                continue
             if lop != "Tất cả" and fig.get("lop") != lop:
                 continue
             if loai != "Tất cả chủ đề" and fig.get("loai") != loai:
@@ -6371,7 +6414,18 @@ class TikzManagerPanel(QWidget):
             if q and not self.chk_ai.isChecked() and search_text(q) not in fig.get("_search", search_text(fig.get("name", ""))):
                 continue
             out.append(fig)
-        return out
+        return sort_figures(out, self.cfg.get("gallery_sort", DEFAULT_SORT))
+
+    def set_sort_mode(self, *_):
+        self.cfg["gallery_sort"] = self.cb_sort.currentText()
+        save_json(TZ_CFG_FILE, self.cfg)
+        self.refresh_list()
+
+    def set_gallery_columns(self, *_):
+        columns = int(self.cb_cols.currentText().split()[0])
+        self.cfg["gallery_columns"] = columns
+        save_json(TZ_CFG_FILE, self.cfg)
+        self.grid.set_columns(columns)
 
     def refresh_list(self):
         figs = self.filtered()
@@ -6422,9 +6476,13 @@ class TikzManagerPanel(QWidget):
             item = QListWidgetItem(fig.get("name", "")[:44])
             item.setData(Qt.UserRole, fig)
             thumb = os.path.join(THUMB_DIR, fig["id"] + ".png")
-            if os.path.exists(thumb):
-                item.setIcon(QIcon(thumb))
+            try:
+                stat = os.stat(thumb)
+            except OSError:
+                stat = None
+            if stat is not None:
                 item.setData(Qt.UserRole+1,thumb)
+                item.setData(Qt.UserRole+2,f"{stat.st_mtime_ns}:{stat.st_size}")
             item.setToolTip(fig.get("name", "") if len(fig.get("name", ""))>65 else "")
             self.grid.addItem(item)
         self.lbl_status.setText(f"• {len(figs)}/{len(self.library)} hình")

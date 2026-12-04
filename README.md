@@ -10,6 +10,8 @@ Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng k�
 - Ảnh và PDF được nạp chung một danh sách, xử lý đúng thứ tự nguồn.
 - Kho TikZ mặc định dạng thẻ ảnh; mở cửa sổ riêng khi chỉnh sửa hoặc xem trước.
   Thẻ có Xóa, ZIP và Edit; trình sửa có thông tin hình, mã và ảnh xem trước. Phần Lọc câu hỏi đã được bỏ khỏi giao diện.
+- Kho TikZ chọn được 6, 7 hoặc 8 hình mỗi hàng và sắp xếp theo mới nhất, cũ nhất, tên,
+  chủ đề hoặc khối lớp. Sửa một hình Drive rồi lưu chỉ tạo một bản sao riêng, bản sao này thay thẻ gốc.
 - Màu xanh hoàng gia, trắng và vàng; icon SVG tự thiết kế, icon Windows nhiều cỡ.
 - Đã bỏ nhóm thiết lập AI nâng cao khỏi cửa sổ cài đặt, giữ cấu hình cũ khi nâng cấp.
 - Giữ Code mẫu, thư viện và quy tắc định dạng mã Word/MathType.
