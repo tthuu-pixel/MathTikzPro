@@ -62,57 +62,17 @@ class RedesignTests(unittest.TestCase):
         gc.collect()
         self.app.processEvents();self.auto.stop();self.external.stop();self.paths.stop();self.temp.cleanup()
 
-    def test_a2tex_tools_selection_clipboard_and_native_undo(self):
-        from PySide6.QtGui import QTextCursor
-        panel=self.window.panel_a2;self.window.navigate(7)
-        panel.latex.setPlainText('first second');cursor=panel.latex.textCursor();cursor.setPosition(0);cursor.setPosition(5,QTextCursor.KeepAnchor);panel.latex.setTextCursor(cursor)
-        self.app.clipboard().setText('clip');panel.transform('bold')
-        self.assertEqual(panel.latex.toPlainText(),r'\textbf{first} second');self.assertEqual(self.app.clipboard().text(),r'\textbf{clip}')
-        panel.latex.undo();self.assertEqual(panel.latex.toPlainText(),'first second')
-        panel.dual.setChecked(False);self.app.clipboard().setText('untouched');panel.transform('italic');self.assertEqual(self.app.clipboard().text(),'untouched')
-
-    def test_a2tex_exam_ts_project_roundtrip_and_catalog(self):
-        panel=self.window.panel_a2;self.window.navigate(7)
-        panel.exam.setPlainText(r'\begin{ex}Question\choice{A}{B}{C}{D}\loigiai{Proof}\end{ex}')
-        panel.with_main.setChecked(False);panel.normalize();self.assertEqual(len(panel.outputs),1);self.assertIn('Proof',panel.exam_output.toPlainText())
-        panel.ts_input.setPlainText(panel.exam.toPlainText());panel.split_ts();self.assertIn('Question',panel.ts_output.toPlainText())
-        panel.tikz.setPlainText('original');state=panel.project_state();self.assertNotIn('providers',state['settings']);panel.tikz.clear();panel.restore_project(state);self.assertEqual(panel.tikz.toPlainText(),'original')
-        for index in range(10):panel.category.setCurrentIndex(index);self.assertEqual(panel.tikz_grid.count(),63)
-        panel.tabs.setCurrentIndex(1);panel.tikz.clear();panel.tikz_tool(1,0,2);self.assertIn(r'\begin{tikzpicture}',panel.tikz.toPlainText())
-
-    def test_a2tex_compile_uses_local_renderer_and_ai_part_contract(self):
-        from PySide6.QtCore import QTimer
-        panel=self.window.panel_a2;self.window.navigate(7);panel.tabs.setCurrentIndex(1);panel.tikz.setPlainText('text $x$')
-        with patch.object(m,'compile_tikz',return_value=('','test renderer failure')) as render:
-            panel.compile()
-            for worker in list(panel.workers):worker.wait(3000)
-            self.app.processEvents()
-            self.assertTrue(render.call_args.args[1]['_fragment_mode']);self.assertEqual(render.call_args.args[0],'text $x$')
-        self.assertFalse(panel.busy)
-        panel.reference_data=b'imagebytes'
-        with patch.object(panel.m,'ai_generate',return_value='OCR result') as ai:
-            panel.ocr_reference()
-            for worker in list(panel.workers):worker.wait(3000)
-            self.app.processEvents()
-            parts=ai.call_args.args[2];self.assertEqual(parts[0]['kind'],'image');self.assertEqual(parts[0]['mime'],'image/png')
-        self.assertIn('OCR result',panel.tikz.toPlainText())
-
-    def test_a2tex_invalid_clipboard_does_not_block_valid_editor(self):
-        panel=self.window.panel_a2;self.window.navigate(7)
-        panel.latex.setPlainText('Câu 1. Q\nA. 1\nB. 2\nC. 3\nD. 4')
-        self.app.clipboard().setText('not a multiple choice question');panel.transform('A2')
-        self.assertIn(r'\choice',panel.latex.toPlainText());self.assertEqual(self.app.clipboard().text(),'not a multiple choice question')
-
     def test_navigation_is_merged_and_filter_removed(self):
-        self.assertEqual(len(self.window.nav_buttons),8)
+        self.assertEqual(len(self.window.nav_buttons),7)
+        self.assertFalse(hasattr(self.window,'panel_a2'))
         self.assertEqual(self.window.panel_mc.stack.count(),5)
         self.assertFalse(hasattr(self.window,'panel_fl'))
         self.assertEqual(self.window.nav_buttons[0].text(),'Ảnh, PDF → LaTeX')
         self.assertEqual(self.window.nav_buttons[1].text(),'Ảnh, PDF → Word')
-        for index in range(8):
+        for index in range(7):
             self.window.navigate(index)
             self.assertTrue(self.window.nav_buttons[index].isChecked())
-        self.assertEqual(self.window.pages.currentWidget(),self.window.panel_a2)
+        self.assertEqual(self.window.pages.currentWidget(),self.window.panel_mau)
 
     def test_removed_settings_do_not_change_existing_values(self):
         cfg=copy.deepcopy(m.DEFAULT_CFG);cfg['temperature']=0.4;cfg['timeout']=123;cfg['retries']=2

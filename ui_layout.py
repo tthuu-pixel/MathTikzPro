@@ -261,8 +261,7 @@ def shell(window,m):
     window.nav_buttons=[]
     entries=[('CHUYỂN ĐỔI',[('Ảnh, PDF → LaTeX','latex'),('Ảnh, PDF → Word','word'),('Word → LaTeX','file')]),
              ('CHUẨN HÓA',[('Chuẩn hóa code Word','normalize'),('Chuẩn hóa code LaTeX','code')]),
-             ('THƯ VIỆN',[('Dữ liệu hình TikZ','library'),('Code mẫu','template')]),
-             ('A2TEX-PRO',[('A2Tex-Pro','code')])]
+             ('THƯ VIỆN',[('Dữ liệu hình TikZ','library'),('Code mẫu','template')])]
     index=0
     for group,items in entries:
         label=QLabel(group);label.setObjectName('navGroup');nav.addWidget(label)
@@ -283,9 +282,9 @@ def shell(window,m):
     badge=QLabel('Dữ liệu trên máy');badge.setObjectName('badge');top_layout.addWidget(badge);right_layout.addWidget(top)
     content=QWidget();body=QVBoxLayout(content);body.setContentsMargins(28,25,28,22)
     window.pages=QStackedWidget();window.tabs=window.pages
-    for page in (window.panel_mc,window.panel_tz,window.panel_mau,window.panel_a2):window.pages.addWidget(page)
+    for page in (window.panel_mc,window.panel_tz,window.panel_mau):window.pages.addWidget(page)
     body.addWidget(window.pages);right_layout.addWidget(content,1);outer.addWidget(right,1)
     window.setCentralWidget(container);window.navigate(0)
-    for i in range(8):QShortcut(QKeySequence('Ctrl+'+str(i+1)),window,activated=lambda i=i:window.navigate(i))
-    QShortcut(QKeySequence('Ctrl+Tab'),window,activated=lambda:window.navigate((window.active_nav+1)%8))
+    for i in range(len(window.nav_buttons)):QShortcut(QKeySequence('Ctrl+'+str(i+1)),window,activated=lambda i=i:window.navigate(i))
+    QShortcut(QKeySequence('Ctrl+Tab'),window,activated=lambda:window.navigate((window.active_nav+1)%len(window.nav_buttons)))
     polish(window)

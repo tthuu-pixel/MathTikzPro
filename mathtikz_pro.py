@@ -7877,8 +7877,6 @@ class MainWindow(QMainWindow):
         self.panel_mc = MathConvertPanel(self)
         self.panel_tz = TikzManagerPanel(self)
         self.panel_mau = MauTrinhBayPanel(self)
-        from a2tex_ui import A2TexPanel
-        self.panel_a2 = A2TexPanel(ui_api(), self)
         ui_layout.shell(self, ui_api())
 
     def navigate(self, index):
@@ -7892,7 +7890,7 @@ class MainWindow(QMainWindow):
                 self.panel_tz.reload_external()
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
-        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày", "A2Tex-Pro"]
+        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày"]
         self.breadcrumb.setText(sections[index])
 
     def _on_tab_changed(self, idx):
