@@ -163,6 +163,36 @@ class RedesignTests(unittest.TestCase):
             self.assertEqual((grid.viewport().width()-4)//grid.gridSize().width(),columns)
         self.assertEqual(panel.cfg['gallery_columns'],8)
 
+    def test_sync_to_kho_moves_local_figures_and_sync_from_kho_reports(self):
+        import json as _json
+        from external_library import read_folder
+        panel=self.window.panel_tz
+        kho=Path(self.temp.name)/'kho-tikz';(kho/'hinh').mkdir(parents=True)
+        (kho/'hinh'/'xe.tex').write_text('\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}',encoding='utf-8')
+        (kho/'index.json').write_text(_json.dumps({'hinh':[{'id':'row1','ten':'Xe','ma':'hinh/xe.tex','capNhat':'a'}]}),encoding='utf-8')
+        panel.cfg['external_library_dir']=str(kho)
+        panel._external_loaded(*read_folder(kho,m.extract_tex_deps));drive=panel.library[0]
+        panel._load_fig(drive);panel.editor.setPlainText('\\begin{tikzpicture}\\draw (0,0)--(3,3);\\end{tikzpicture}');panel.save_current_code()
+        panel.add_figure=lambda:None;panel.current_fig=None
+        panel.editor.setPlainText('\\begin{tikzpicture}\\draw (0,0) circle (1);\\end{tikzpicture}');panel.figure_fields['name'].setText('Bàn')
+        panel.save_current_code()
+        self.assertEqual(len(m.load_library()),2)
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):panel.sync_to_kho()
+        self.assertEqual(m.load_library(),[])
+        panel.sync_from_kho();panel._external_loaded(*read_folder(kho,m.extract_tex_deps))
+        self.assertEqual(sorted(f['name'] for f in panel.filtered()),['Bàn','Xe'])
+        self.assertIn('(3,3)',next(f for f in panel.library if f['name']=='Xe')['code'])
+        self.assertIn('1 hình mới, 1 hình cập nhật',panel.lbl_status.text())
+
+    def test_sync_to_kho_warns_when_kho_changed_after_local_edit(self):
+        panel=self.window.panel_tz
+        drive={'id':'drive_x','name':'Xe','code':'old','created':'v1','_external':True,'_row_id':'row1'}
+        panel._external_loaded([drive],[]);panel._load_fig(drive);panel.editor.setPlainText('mine');panel.save_current_code()
+        panel._external_loaded([dict(drive,created='v2')],[])
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.No) as ask:panel.sync_to_kho()
+        self.assertIn('ghi đè',ask.call_args.args[2])
+        self.assertEqual(len(m.load_library()),1)
+
     def test_editor_saves_all_metadata_fields(self):
         panel=self.window.panel_tz
         fig={'id':'meta','name':'Hình','code':'source'};panel.library=[fig];panel._load_fig(fig)

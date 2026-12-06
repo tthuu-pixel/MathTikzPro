@@ -25,9 +25,18 @@ Kho dùng định dạng xuất từ MATHTIKZ: `index.json` có danh sách `hinh
 lưu đệm trên máy, không cần biên dịch lại mọi hình.
 
 Đổi vị trí tại Dữ liệu hình TikZ → Kho Drive. Tìm theo tên, chủ đề,
-từ khóa có hoặc không dấu. Kho gốc chỉ đọc; Lưu code tạo bản sao trong ngân hàng
-riêng. Tệp đang thiếu hoặc chưa đồng bộ được báo ở trạng thái kho, không xóa
+từ khóa có hoặc không dấu. Lưu code ghi vào ngân hàng riêng trên máy; hình Drive
+được tạo một bản sao riêng. Tệp đang thiếu hoặc chưa đồng bộ được báo ở trạng thái kho, không xóa
 ngân hàng riêng. Chương trình không dùng tài khoản/kết nối Drive của Codex.
+
+Web MATHTIKZ không còn dùng; kho-tikz là nơi lưu chính và app ghi vào đó theo cùng định dạng.
+
+- Đồng bộ vào kho: ghi mọi hình trong ngân hàng riêng (hình mới và hình Drive đã sửa)
+  vào kho-tikz: tệp `hinh/<nhóm>/<tên>.tex`, `pic/<tenPic>.tex`, ảnh `anh/...png` nếu đã Build,
+  rồi cập nhật `index.json` (giữ nguyên các mục và trường khác). Hình Drive đã sửa ghi đè đúng mục cũ.
+  Ghi xong, các hình này được bỏ khỏi ngân hàng riêng và hiện từ kho. Nếu hình trong kho đã đổi
+  sau khi sửa trên máy, app báo trước khi ghi đè.
+- Đồng bộ từ kho: đọc lại kho-tikz và báo số hình mới, cập nhật, đã xóa.
 
 ## Thẻ hình và trình sửa
 

@@ -196,7 +196,7 @@ import ui_layout
 from skill_rules import read_rule, NORMALIZATION_POLICY, SOLUTION_POLICY, WORD_NORMALIZATION_POLICY
 from figure_io import atomic_bytes, archive_bytes
 from tex_dependencies import dependencies as complete_dependencies, render_dependencies
-from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text
+from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text, write_figures as write_kho_figures
 QPushButton = DesignButton
 QCheckBox = DesignOption
 
@@ -6220,7 +6220,9 @@ class TikzManagerPanel(QWidget):
         if getattr(self.window(), "_closing", False):
             return
         if self.library_worker is not None and self.library_worker.isRunning():
+            self._reload_again = True
             return
+        self._reload_again = False
         folder = self.cfg.get("external_library_dir", DEFAULT_EXTERNAL_ROOT)
         if not folder:
             return
@@ -6241,6 +6243,81 @@ class TikzManagerPanel(QWidget):
         self.refresh_list()
         self.lb_source.setText(f"Kho Drive · {len(figures)} hình" + (f" · {len(warnings)} lưu ý" if warnings else ""))
         self.lb_source.setToolTip(self.cfg.get("external_library_dir", "") + "\n" + "\n".join(warnings[:8]))
+        if getattr(self, "_reload_again", False):
+            QTimer.singleShot(0, self.reload_external)
+        elif getattr(self, "_pull_snapshot", None) is not None:
+            before, self._pull_snapshot = self._pull_snapshot, None
+            after = {f["id"]: (f.get("code"), f.get("name"), f.get("created")) for f in figures}
+            added = sum(1 for fid in after if fid not in before)
+            changed = sum(1 for fid in after if fid in before and before[fid] != after[fid])
+            removed = sum(1 for fid in before if fid not in after)
+            self.lbl_status.setText(f"Đã đồng bộ từ kho: {added} hình mới, {changed} hình cập nhật, {removed} hình đã xóa khỏi kho.")
+
+    def _kho_folder(self):
+        return self.cfg.get("external_library_dir", DEFAULT_EXTERNAL_ROOT)
+
+    def sync_from_kho(self):
+        """Kho → app: read kho-tikz again and report what changed."""
+        self._pull_snapshot = {f["id"]: (f.get("code"), f.get("name"), f.get("created"))
+                               for f in self.library if f.get("_external")}
+        self.lbl_status.setText("Đang đồng bộ từ kho…")
+        self.reload_external()
+
+    def sync_to_kho(self):
+        """App → kho: move every figure saved only on this machine into kho-tikz."""
+        if self.library_worker is not None and self.library_worker.isRunning():
+            QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho rồi đồng bộ lại.")
+            return
+        local = [f for f in self.library if not f.get("_external")]
+        if not local:
+            QMessageBox.information(self, "Đồng bộ vào kho", "Không có hình mới hoặc hình đã sửa trên máy cần đưa vào kho.")
+            return
+        drive = {f["id"]: f for f in self.library if f.get("_external")}
+        payload, conflicts = [], []
+        for fig in local:
+            item = dict(fig)
+            source = drive.get(fig.get("source_id"))
+            if source is not None:
+                item["_row_id"] = source.get("_row_id")
+                if fig.get("source_capNhat", source.get("created")) != source.get("created"):
+                    conflicts.append(fig.get("name", ""))
+            payload.append(item)
+        updated = sum(1 for item in payload if item.get("_row_id"))
+        message = (f"Ghi {len(payload)} hình vào kho {self._kho_folder()}:\n"
+                   f"• {len(payload) - updated} hình mới\n• {updated} hình cập nhật hình đã có trong kho\n\n"
+                   "Sau khi ghi, các hình này nằm trong kho và được bỏ khỏi ngân hàng riêng trên máy.")
+        if conflicts:
+            message += ("\n\nCác hình sau đã đổi trong kho sau khi sửa trên máy, bản trên máy sẽ ghi đè:\n• "
+                        + "\n• ".join(conflicts[:10]) + ("\n…" if len(conflicts) > 10 else ""))
+        if QMessageBox.question(self, "Đồng bộ vào kho", message) != QMessageBox.Yes:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            written = write_kho_figures(self._kho_folder(), payload, THUMB_DIR)
+        except Exception as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Chưa ghi được vào kho", str(exc))
+            return
+        QApplication.restoreOverrideCursor()
+        remaining = [f for f in self.library if f.get("_external") or f.get("id") not in written]
+        try:
+            save_library(remaining)
+        except Exception as exc:
+            QMessageBox.warning(self, "Đã ghi vào kho",
+                                "Hình đã nằm trong kho nhưng chưa bỏ được khỏi ngân hàng riêng: " + str(exc))
+            self.reload_external()
+            return
+        for fid in written:
+            try:
+                Path(THUMB_DIR, fid + ".png").unlink(missing_ok=True)
+            except OSError:
+                pass
+        if self.current_fig is not None and self.current_fig.get("id") in written:
+            self.current_fig = None
+        self.library = remaining
+        self.refresh_list()
+        self.lbl_status.setText(f"Đã ghi {len(written)} hình vào kho. Đang đọc lại kho…")
+        self.reload_external()
 
     def _external_failed(self, error):
         self.lb_source.setText("Kho Drive chưa sẵn sàng")
@@ -6378,7 +6455,7 @@ class TikzManagerPanel(QWidget):
         if fresh:
             fig['id']=new_id()
             fig['created']=time.strftime('%Y-%m-%d %H:%M')
-            if source is not None:fig['source_id']=source['id']
+            if source is not None:fig['source_id']=source['id'];fig['source_capNhat']=source.get('created','')
         fig.update(metadata);fig['deps']=fig.get('deps',getattr(self,'_draft_deps',''));fig['code']=code;fig['tenbai']=metadata['chu_de'];fig['dang']=metadata['chu_de']
         updated=[entry for entry in self.library if entry.get('id')!=fig['id']]+[fig]
         try:
