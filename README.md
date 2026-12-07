@@ -6,45 +6,15 @@ Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng k�
 ## Giao diện và chức năng
 
 - Một menu chung: Ảnh, PDF → LaTeX; Ảnh, PDF → Word; Word → LaTeX;
-  Chuẩn hóa code Word; Chuẩn hóa code LaTeX; Dữ liệu hình TikZ; Code mẫu; A2Tex-Pro.
+  Chuẩn hóa code Word; Chuẩn hóa code LaTeX; Dữ liệu hình TikZ; Code mẫu.
 - Ảnh và PDF được nạp chung một danh sách, xử lý đúng thứ tự nguồn.
 - Kho TikZ mặc định dạng thẻ ảnh; mở cửa sổ riêng khi chỉnh sửa hoặc xem trước.
   Thẻ có Xóa, ZIP và Edit; trình sửa có thông tin hình, mã và ảnh xem trước. Phần Lọc câu hỏi đã được bỏ khỏi giao diện.
+- Kho TikZ chọn được 6, 7 hoặc 8 hình mỗi hàng và sắp xếp theo mới nhất, cũ nhất, tên,
+  chủ đề hoặc khối lớp. Sửa một hình Drive rồi lưu chỉ tạo một bản sao riêng, bản sao này thay thẻ gốc.
 - Màu xanh hoàng gia, trắng và vàng; icon SVG tự thiết kế, icon Windows nhiều cỡ.
 - Đã bỏ nhóm thiết lập AI nâng cao khỏi cửa sổ cài đặt, giữ cấu hình cũ khi nâng cấp.
 - Giữ Code mẫu, thư viện và quy tắc định dạng mã Word/MathType.
-
-## A2Tex-Pro
-
-Mục riêng sau Thư viện, gồm 5 tab:
-
-1. **Biên tập LaTeX:** 4 nhóm công cụ A/B/C/D, xử lý vùng chọn hoặc toàn bộ,
-   đồng thời xử lý clipboard nếu bật Cả clipboard. Hoàn tác bằng Ctrl+Z.
-   Định dạng, comment, ID, môi trường, danh sách, công thức và đẳng thức.
-2. **Biên tập TikZ:** 10 danh mục × 60 vị trí công cụ. Hàng A chèn đoạn mã,
-   B mở tham số tịnh tiến/tỉ lệ/màu, C chèn ví dụ hoàn chỉnh. Nhãn công cụ
-   hiện khi rê chuột; kéo thanh ngang để xem đủ 20 cột. 1A1–1A10 có hộp dựng
-   điểm chuyên biệt. Kho ảnh thực tế có thể lấy mã từ thư viện đã nạp.
-   F5 dùng bộ TeX trên máy; có lịch sử thành công, ảnh tham chiếu và OCR theo
-   API hiện tại. Tự biên dịch mặc định tắt. Mã đầy đủ giữ preamble của người dùng.
-3. **Chuẩn hóa đề thi:** đếm TN/Đúng sai/TLN/TL; sắp nhóm theo yêu cầu,
-   giữ đủ câu kể cả khi số câu khác preset. Có tệp hàng loạt và ZIP kết quả.
-   Bốn mẫu main là bản article phổ thông có đầu trang chỉnh được, không phải
-   bản sao class/style riêng của tác giả. Có thể nhập header riêng.
-4. **Tách đề TS10:** lấy câu thứ 1–99 từ một hoặc nhiều đề, xuất gộp/tách,
-   báo tên các đề thiếu câu cần lấy.
-5. **Xử lý tên file:** danh sách, OCR tên từ ảnh, đổi tên bản sao vào ZIP;
-   xuất CSV UTF-8 BOM. Kéo tệp để đổi thứ tự; không đổi tên/xóa file gốc.
-
-Ctrl+8 mở A2Tex-Pro. Ctrl+O/S mở/lưu dự án JSON trong khu vực này;
-phông/cỡ chữ, nội dung, tham số, hàng đợi và ảnh tham chiếu được lưu cùng dự án,
-không chứa khóa API. Tệp nhị phân gốc chỉ lưu đường dẫn, cần còn trên máy khi
-xuất ZIP đổi tên. Các phép dựng mẫu dùng TikZ thuần. OCR cần API và chỉ chạy
-khi bấm nút; dữ liệu được gửi đến nhà cung cấp đang chọn. Không dùng QuickLaTeX.
-Kết quả OCR có thể sai, cần đối chiếu ảnh trước khi dùng. Thông báo biên dịch dài
-có thể xem đầy đủ khi rê chuột lên dòng trạng thái.
-
-Café cho phép chọn ảnh QR do người dùng cung cấp; không nhúng thông tin nhận tiền.
 
 ## Tự đọc kho trên Google Drive
 
@@ -55,9 +25,18 @@ Kho dùng định dạng xuất từ MATHTIKZ: `index.json` có danh sách `hinh
 lưu đệm trên máy, không cần biên dịch lại mọi hình.
 
 Đổi vị trí tại Dữ liệu hình TikZ → Kho Drive. Tìm theo tên, chủ đề,
-từ khóa có hoặc không dấu. Kho gốc chỉ đọc; Lưu code tạo bản sao trong ngân hàng
-riêng. Tệp đang thiếu hoặc chưa đồng bộ được báo ở trạng thái kho, không xóa
+từ khóa có hoặc không dấu. Lưu code ghi vào ngân hàng riêng trên máy; hình Drive
+được tạo một bản sao riêng. Tệp đang thiếu hoặc chưa đồng bộ được báo ở trạng thái kho, không xóa
 ngân hàng riêng. Chương trình không dùng tài khoản/kết nối Drive của Codex.
+
+Web MATHTIKZ không còn dùng; kho-tikz là nơi lưu chính và app ghi vào đó theo cùng định dạng.
+
+- Đồng bộ vào kho: ghi mọi hình trong ngân hàng riêng (hình mới và hình Drive đã sửa)
+  vào kho-tikz: tệp `hinh/<nhóm>/<tên>.tex`, `pic/<tenPic>.tex`, ảnh `anh/...png` nếu đã Build,
+  rồi cập nhật `index.json` (giữ nguyên các mục và trường khác). Hình Drive đã sửa ghi đè đúng mục cũ.
+  Ghi xong, các hình này được bỏ khỏi ngân hàng riêng và hiện từ kho. Nếu hình trong kho đã đổi
+  sau khi sửa trên máy, app báo trước khi ghi đè.
+- Đồng bộ từ kho: đọc lại kho-tikz và báo số hình mới, cập nhật, đã xóa.
 
 ## Thẻ hình và trình sửa
 

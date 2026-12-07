@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import mathtikz_pro as m
 from tex_dependencies import balanced, dependencies, render_dependencies
-from external_library import contained_file, read_folder, search_text
+from external_library import contained_file, read_folder, search_text, write_figures
 
 
 class DependencyTests(unittest.TestCase):
@@ -86,3 +86,48 @@ class ExportedFolderTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class KhoWriteTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(dir=Path(__file__).parents[1])
+        self.root=Path(self.temp.name)/'kho-tikz'
+        (self.root/'hinh'/'xe').mkdir(parents=True);(self.root/'anh'/'xe').mkdir(parents=True)
+        (self.root/'hinh'/'xe'/'car.tex').write_text('\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}\n',encoding='utf-8')
+        (self.root/'anh'/'xe'/'car.png').write_bytes(b'old preview')
+        (self.root/'index.json').write_text(json.dumps({'phienBan':1,'soHinh':1,'ghiChu':'giu',
+            'hinh':[{'id':'row1','ten':'Xe','nhom':'Xe','loai':'thuc-te','khoi':'8','ma':'hinh/xe/car.tex',
+                     'anh':'anh/xe/car.png','pic':'','tenPic':'','capNhat':'2026-01-01','rieng':'giu'}]}),encoding='utf-8')
+        self.thumbs=Path(self.temp.name)/'thumbs';self.thumbs.mkdir()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_new_and_updated_figures_round_trip_through_index(self):
+        (self.thumbs/'local1.png').write_bytes(b'new preview')
+        figures=[{'id':'local1','name':'Bàn tròn','nhom':'Đồ vật','loai':'Thực tế','lop':'Lớp 9','chu_de':'Hình trụ',
+                  'code':'\\begin{tikzpicture}[scale=2]\\draw (0,0) circle (1);\\end{tikzpicture}'},
+                 {'id':'local2','name':'Xe tải','nhom':'Xe','loai':'Thực tế','lop':'Lớp 8','_row_id':'row1',
+                  'code':'\\begin{tikzpicture}\\draw (0,0)--(2,1);\\end{tikzpicture}'}]
+        written=write_figures(self.root,figures,self.thumbs)
+        self.assertEqual(written['local2'],'row1')
+        raw=json.loads((self.root/'index.json').read_text(encoding='utf-8'))
+        self.assertEqual(raw['ghiChu'],'giu');self.assertEqual(raw['soHinh'],2)
+        old,new=raw['hinh']
+        self.assertEqual(old['rieng'],'giu');self.assertEqual(old['ma'],'hinh/xe/car.tex')
+        self.assertEqual(old['ten'],'Xe tải');self.assertEqual(old['anh'],'')
+        self.assertEqual(new['ma'],'hinh/do-vat/ban-tron-'+new['id'][:8]+'.tex')
+        self.assertEqual(new['khoi'],'9');self.assertEqual(new['tenPic'],'bantron')
+        self.assertEqual(new['khung'],{'xmin':0.0,'xmax':0.0,'ymin':0.0,'ymax':0.0})
+        self.assertEqual((self.root/new['anh']).read_bytes(),b'new preview')
+        self.assertIn('bantron/.pic=',(self.root/new['pic']).read_text(encoding='utf-8'))
+        figures,warnings=read_folder(self.root,lambda code:'')
+        self.assertEqual(warnings,[])
+        by_name={f['name']:f for f in figures}
+        self.assertIn('(2,1)',by_name['Xe tải']['code']);self.assertEqual(by_name['Bàn tròn']['lop'],'Lớp 9')
+
+    def test_unchanged_code_keeps_existing_preview(self):
+        figure={'id':'local','name':'Xe','nhom':'Xe','_row_id':'row1','code':'\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}'}
+        write_figures(self.root,[figure],self.thumbs)
+        row=json.loads((self.root/'index.json').read_text(encoding='utf-8'))['hinh'][0]
+        self.assertEqual(row['anh'],'anh/xe/car.png')

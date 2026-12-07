@@ -1,4 +1,5 @@
-"""Read-only adapter for MATHTIKZ's exported kho-tikz folder."""
+"""Read and write the kho-tikz folder (format first exported by the MATHTIKZ web app)."""
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -6,6 +7,7 @@ import re
 import os
 import shutil
 import unicodedata
+import uuid
 
 DEFAULT_ROOT=r'I:\My Drive\kho-tikz'
 
@@ -73,10 +75,156 @@ def read_folder(folder, extract_deps, stop_check=None, thumbnail_dir=None):
                 'deps':'\n'.join(x for x in (common,extract_deps(code)) if x.strip()),
                 'source':str(path),'created':str(row.get('capNhat') or ''),
                 'chu_de':str(row.get('chuDe') or ''),'tu_khoa':str(row.get('tuKhoa') or ''),'mo_ta':str(row.get('moTa') or ''),'nhom':str(row.get('nhom') or ''),
-                '_external':True,'_root':str(root),'_source_image':str(image) if image else '',
+                '_external':True,'_root':str(root),'_row_id':identity,'_source_image':str(image) if image else '',
                 '_pic_file':str(pic) if pic else '','_pic_name':row.get('tenPic',''),
                 '_bounds':row.get('khung'),'_search':search_text(metadata)})
         except (OSError,ValueError,KeyError,TypeError) as exc:
             warnings.append(str(row.get('ten','Hình'))+': '+str(exc) if isinstance(row,dict) else str(exc))
     if items and not figures:raise ValueError('Chưa đọc được mã hình trong kho. '+(warnings[0] if warnings else ''))
     return figures,warnings
+
+
+# ---------------------------------------------------------------------------
+# Writing back into kho-tikz. Paths, pic definitions and bounds follow the
+# rules the MATHTIKZ web export used, so the folder keeps one format.
+# ---------------------------------------------------------------------------
+INDEX_VERSION=1
+_RESERVED_PICS={'angle','code','pic','pics','scope','node','coordinate'}
+
+
+def slug(text,limit=50):
+    return re.sub(r'[^a-z0-9]+','-',search_text(text)).strip('-')[:limit]
+
+
+def tikz_block(source):
+    """The single tikzpicture block of a figure, ignoring commented-out text."""
+    clean=re.sub(r'(^|[^\\])%[^\r\n]*',lambda m:m.group(1)+' '*(len(m.group(0))-len(m.group(1))),source,flags=re.M)
+    found=list(re.finditer(r'\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}',clean))
+    if len(found)!=1:raise ValueError('Mỗi hình cần đúng một khối tikzpicture.')
+    return source[found[0].start():found[0].end()]
+
+
+def split_picture(source):
+    pure=tikz_block(source);i=re.match(r'\\begin\{tikzpicture\}\s*',pure).end();opts=''
+    if pure[i:i+1]=='[':
+        depth,j=1,i+1
+        while j<len(pure) and depth:
+            depth+={'[':1,']':-1}.get(pure[j],0);j+=1
+        opts=pure[i+1:j-1].strip();i=j
+    end=pure.rfind('\\end{tikzpicture}')
+    return opts,re.sub(r'^\s*\n','',pure[i:end],count=1).rstrip()
+
+
+def pic_name(title,used):
+    base=re.sub(r'[^a-z0-9]+','',search_text(title))[:24] or 'hinh'
+    if base[0].isdigit():base='h'+base
+    if base in _RESERVED_PICS:base='mau'+base
+    name,n=base,2
+    while name in used:name=base+str(n);n+=1
+    used.add(name);return name
+
+
+def pic_definition(name,source):
+    opts,body=split_picture(source)
+    options='name prefix='+name+'-'+(','+opts.replace('#','##') if opts else '')
+    return '\\tikzset{'+name+'/.pic={\\begin{scope}['+options+']\n'+body.replace('#','##')+'\n\\end{scope}}}'
+
+
+def picture_bounds(source):
+    opts,body=split_picture(source)
+    scale=re.search(r'(?:^|,)\s*scale\s*=\s*([0-9.]+)',opts)
+    k=float(scale.group(1)) if scale else 1.0
+    points=re.findall(r'\(\s*(-?\d*\.?\d+)\s*(?:cm)?\s*,\s*(-?\d*\.?\d+)\s*(?:cm)?\s*\)',body)
+    if not points:return None
+    xs=[float(x)*k for x,_ in points];ys=[float(y)*k for _,y in points]
+    r=lambda v:round(v,1)
+    return {'xmin':r(min(xs)),'xmax':r(max(xs)),'ymin':r(min(ys)),'ymax':r(max(ys))}
+
+
+def _atomic_write(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_name(path.name+'.tmp')
+    try:
+        temporary.write_bytes(data if isinstance(data,bytes) else data.encode('utf-8'))
+        os.replace(temporary,path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def now_stamp():
+    return datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
+
+
+def read_index(folder):
+    """(raw index, list of rows); a missing index starts an empty kho."""
+    path=Path(folder)/'index.json'
+    if not path.is_file():return {'phienBan':INDEX_VERSION,'hinh':[]},[]
+    raw=json.loads(path.read_text(encoding='utf-8-sig'))
+    rows=raw if isinstance(raw,list) else raw.get('hinh',raw.get('figures',raw.get('items')))
+    if not isinstance(rows,list):raise ValueError('index.json không có danh sách hình hợp lệ.')
+    return raw,rows
+
+
+def write_figures(folder,figures,thumbnail_dir=None):
+    """Write local figures into kho-tikz and return {local id: row id}.
+
+    Each figure is a dict as the app stores it; ``_row_id`` names the kho row it
+    replaces (a Drive figure edited in the app), otherwise a new row is added.
+    Files of other rows and unknown fields are kept; index.json is replaced last.
+    """
+    root=Path(folder)
+    if not root.is_dir():raise ValueError('Không tìm thấy thư mục kho: '+str(root))
+    raw,rows=read_index(root)
+    by_id={str(r.get('id') or r.get('ma')):r for r in rows if isinstance(r,dict)}
+    used_pics={r.get('tenPic') for r in rows if isinstance(r,dict) and r.get('tenPic')}
+    used_paths={str(r.get('ma','')).lower() for r in rows if isinstance(r,dict)}
+    common=(root/'macro-chung.tex').read_text(encoding='utf-8-sig') if (root/'macro-chung.tex').is_file() else ''
+    written={}
+    for fig in figures:
+        code=str(fig.get('code','')).replace('\r','').strip()
+        if not code:continue
+        row_id=fig.get('_row_id') or uuid.uuid4().hex[:20]
+        old=by_id.get(row_id)
+        row=dict(old) if old else {'id':row_id}
+        name=str(fig.get('name') or 'Hình')
+        group=str(fig.get('nhom') or '')
+        if old and old.get('ma'):
+            ma=old['ma']
+        else:
+            folder_name=slug(group) or 'nhom' if group else 'chua-nhom'
+            stem=(slug(name) or 'hinh')+'-'+row_id[:8]
+            while ('hinh/'+folder_name+'/'+stem+'.tex').lower() in used_paths:stem+='x'
+            ma='hinh/'+folder_name+'/'+stem+'.tex';used_paths.add(ma.lower())
+        anh='anh/'+ma[len('hinh/'):-len('.tex')]+'.png' if ma.startswith('hinh/') else ma[:-4]+'.png'
+        extra='\n'.join(line for line in str(fig.get('deps') or '').replace('\r','').splitlines()
+                       if line.strip() and line.strip() not in code and line.strip() not in common)
+        source=(extra+'\n' if extra else '')+code
+        try:
+            name_pic=old.get('tenPic') if old and old.get('tenPic') else pic_name(name,used_pics)
+            definition=pic_definition(name_pic,source);bounds=picture_bounds(source)
+        except (ValueError,AttributeError):
+            name_pic,definition,bounds='','',None
+        grade=re.search(r'\d+',str(fig.get('lop') or ''))
+        row.update({'id':row_id,'ten':name,'nhom':group,
+            'loai':'thuc-te' if fig.get('loai')=='Thực tế' else 'toan-co-ban',
+            'khoi':grade.group() if grade else '','chuDe':str(fig.get('chu_de') or fig.get('tenbai') or ''),
+            'tuKhoa':str(fig.get('tu_khoa') or ''),'moTa':str(fig.get('mo_ta') or ''),
+            'tenPic':name_pic if definition else '','khung':bounds,'ma':ma,
+            'pic':'pic/'+name_pic+'.tex' if definition else '','capNhat':now_stamp()})
+        old_file=contained_file(root,ma)
+        old_code=old_file.read_text(encoding='utf-8-sig').strip() if old and old_file.is_file() else None
+        _atomic_write(old_file,source+'\n')
+        if definition:_atomic_write(contained_file(root,row['pic']),definition+'\n')
+        thumb=Path(thumbnail_dir)/(str(fig.get('id'))+'.png') if thumbnail_dir else None
+        if thumb is not None and thumb.is_file():
+            _atomic_write(contained_file(root,anh),thumb.read_bytes());row['anh']=anh
+        elif old_code!=source.strip():
+            row['anh']=''  # the old picture no longer matches the code
+        if old:rows[rows.index(old)]=row
+        else:rows.append(row)
+        by_id[row_id]=row;written[fig.get('id')]=row_id
+    if isinstance(raw,dict):
+        raw=dict(raw);raw['hinh']=rows;raw['soHinh']=len(rows);raw['xuatLuc']=now_stamp();raw.setdefault('phienBan',INDEX_VERSION)
+    else:raw=rows
+    _atomic_write(root/'index.json',json.dumps(raw,ensure_ascii=False,indent=1))
+    return written

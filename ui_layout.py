@@ -178,6 +178,9 @@ def gallery(panel,m):
     row=QHBoxLayout();titles=QVBoxLayout();heading(titles,'Dữ liệu hình TikZ','Kho hình của bạn, sắp theo chủ đề và khối lớp.')
     row.addLayout(titles,1)
     row.addWidget(button('Kho Drive',panel.choose_external_folder,'folder'))
+    sync_up=button('Đồng bộ vào kho',panel.sync_to_kho,'upload');sync_up.setToolTip('Ghi các hình mới hoặc đã sửa trên máy vào thư mục kho-tikz.')
+    sync_down=button('Đồng bộ từ kho',panel.sync_from_kho,'download');sync_down.setToolTip('Đọc lại kho-tikz để lấy hình mới và hình đã cập nhật.')
+    row.addWidget(sync_up);row.addWidget(sync_down)
     row.addWidget(button('Thêm hình',panel.add_figure,'plus',True))
     root.addLayout(row)
     filter_frame,filter_layout=card();filter_layout.setContentsMargins(14,12,14,12)
@@ -189,12 +192,20 @@ def gallery(panel,m):
     panel.cb_loai=QComboBox();panel.cb_loai.addItems(['Tất cả chủ đề']+m.LOAI_LIST);panel.cb_loai.setMinimumWidth(162)
     panel.cb_lop.currentIndexChanged.connect(panel.refresh_list);panel.cb_loai.currentIndexChanged.connect(panel.refresh_list)
     filters.addWidget(panel.cb_lop);filters.addWidget(panel.cb_loai)
+    panel.cb_sort=QComboBox();panel.cb_sort.addItems(m.SORT_MODES);panel.cb_sort.setMinimumWidth(150);panel.cb_sort.setToolTip('Sắp xếp')
+    saved_sort=panel.cfg.get('gallery_sort',m.DEFAULT_SORT)
+    panel.cb_sort.setCurrentText(saved_sort if saved_sort in m.SORT_MODES else m.DEFAULT_SORT)
+    panel.cb_sort.currentIndexChanged.connect(panel.set_sort_mode);filters.addWidget(panel.cb_sort)
     filters.addWidget(button('Tải lại',lambda:(panel.refresh_list(),panel.reload_external()),'refresh'))
     filter_layout.addLayout(filters)
     second=QHBoxLayout();panel.chk_ai=QCheckBox('Tìm bằng AI');panel.chk_ai.setToolTip('Nhập mô tả rồi nhấn Enter.')
     panel.chk_ai.hide();second.addStretch()
     panel.btn_tab_list=button('Danh sách',lambda:panel.switch_view(0),'list');panel.btn_tab_list.setCheckable(True)
     panel.btn_tab_grid=button('Thẻ ảnh',lambda:panel.switch_view(1),'library');panel.btn_tab_grid.setCheckable(True);panel.btn_tab_grid.setChecked(True)
+    second.addWidget(QLabel('Mỗi hàng'))
+    panel.cb_cols=QComboBox();panel.cb_cols.addItems([f'{n} hình' for n in m.GALLERY_COLUMNS])
+    columns=panel.cfg.get('gallery_columns',7);columns=columns if columns in m.GALLERY_COLUMNS else 7
+    panel.cb_cols.setCurrentText(f'{columns} hình');second.addWidget(panel.cb_cols)
     second.addWidget(panel.btn_tab_grid);second.addWidget(panel.btn_tab_list);filter_layout.addLayout(second);root.addWidget(filter_frame)
     status=QHBoxLayout();panel.lbl_status=QLabel('');panel.lbl_status.setObjectName('desc');status.addWidget(panel.lbl_status)
     panel.lb_auto=QLabel('');panel.lb_auto.setObjectName('status');panel.lb_auto.hide();status.addWidget(panel.lb_auto)
@@ -212,7 +223,8 @@ def gallery(panel,m):
     panel.table.verticalHeader().hide();panel.table.setIconSize(QSize(138,94))
     panel.table.itemSelectionChanged.connect(panel.on_select);panel.table.itemDoubleClicked.connect(panel.open_editor)
     panel.stack.addWidget(panel.table)
-    panel.grid=FigureGallery();panel.grid.itemSelectionChanged.connect(panel.on_select_grid)
+    panel.grid=FigureGallery();panel.grid.set_columns(columns);panel.cb_cols.currentIndexChanged.connect(panel.set_gallery_columns)
+    panel.grid.itemSelectionChanged.connect(panel.on_select_grid)
     panel.grid.itemDoubleClicked.connect(panel.open_editor)
     panel.grid.editRequested.connect(lambda fig:panel.open_figure_editor(fig))
     panel.grid.zipRequested.connect(panel.export_figure_zip)
@@ -261,8 +273,7 @@ def shell(window,m):
     window.nav_buttons=[]
     entries=[('CHUYỂN ĐỔI',[('Ảnh, PDF → LaTeX','latex'),('Ảnh, PDF → Word','word'),('Word → LaTeX','file')]),
              ('CHUẨN HÓA',[('Chuẩn hóa code Word','normalize'),('Chuẩn hóa code LaTeX','code')]),
-             ('THƯ VIỆN',[('Dữ liệu hình TikZ','library'),('Code mẫu','template')]),
-             ('A2TEX-PRO',[('A2Tex-Pro','code')])]
+             ('THƯ VIỆN',[('Dữ liệu hình TikZ','library'),('Code mẫu','template')])]
     index=0
     for group,items in entries:
         label=QLabel(group);label.setObjectName('navGroup');nav.addWidget(label)
@@ -283,9 +294,9 @@ def shell(window,m):
     badge=QLabel('Dữ liệu trên máy');badge.setObjectName('badge');top_layout.addWidget(badge);right_layout.addWidget(top)
     content=QWidget();body=QVBoxLayout(content);body.setContentsMargins(28,25,28,22)
     window.pages=QStackedWidget();window.tabs=window.pages
-    for page in (window.panel_mc,window.panel_tz,window.panel_mau,window.panel_a2):window.pages.addWidget(page)
+    for page in (window.panel_mc,window.panel_tz,window.panel_mau):window.pages.addWidget(page)
     body.addWidget(window.pages);right_layout.addWidget(content,1);outer.addWidget(right,1)
     window.setCentralWidget(container);window.navigate(0)
-    for i in range(8):QShortcut(QKeySequence('Ctrl+'+str(i+1)),window,activated=lambda i=i:window.navigate(i))
-    QShortcut(QKeySequence('Ctrl+Tab'),window,activated=lambda:window.navigate((window.active_nav+1)%8))
+    for i in range(len(window.nav_buttons)):QShortcut(QKeySequence('Ctrl+'+str(i+1)),window,activated=lambda i=i:window.navigate(i))
+    QShortcut(QKeySequence('Ctrl+Tab'),window,activated=lambda:window.navigate((window.active_nav+1)%len(window.nav_buttons)))
     polish(window)

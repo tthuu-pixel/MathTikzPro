@@ -62,57 +62,17 @@ class RedesignTests(unittest.TestCase):
         gc.collect()
         self.app.processEvents();self.auto.stop();self.external.stop();self.paths.stop();self.temp.cleanup()
 
-    def test_a2tex_tools_selection_clipboard_and_native_undo(self):
-        from PySide6.QtGui import QTextCursor
-        panel=self.window.panel_a2;self.window.navigate(7)
-        panel.latex.setPlainText('first second');cursor=panel.latex.textCursor();cursor.setPosition(0);cursor.setPosition(5,QTextCursor.KeepAnchor);panel.latex.setTextCursor(cursor)
-        self.app.clipboard().setText('clip');panel.transform('bold')
-        self.assertEqual(panel.latex.toPlainText(),r'\textbf{first} second');self.assertEqual(self.app.clipboard().text(),r'\textbf{clip}')
-        panel.latex.undo();self.assertEqual(panel.latex.toPlainText(),'first second')
-        panel.dual.setChecked(False);self.app.clipboard().setText('untouched');panel.transform('italic');self.assertEqual(self.app.clipboard().text(),'untouched')
-
-    def test_a2tex_exam_ts_project_roundtrip_and_catalog(self):
-        panel=self.window.panel_a2;self.window.navigate(7)
-        panel.exam.setPlainText(r'\begin{ex}Question\choice{A}{B}{C}{D}\loigiai{Proof}\end{ex}')
-        panel.with_main.setChecked(False);panel.normalize();self.assertEqual(len(panel.outputs),1);self.assertIn('Proof',panel.exam_output.toPlainText())
-        panel.ts_input.setPlainText(panel.exam.toPlainText());panel.split_ts();self.assertIn('Question',panel.ts_output.toPlainText())
-        panel.tikz.setPlainText('original');state=panel.project_state();self.assertNotIn('providers',state['settings']);panel.tikz.clear();panel.restore_project(state);self.assertEqual(panel.tikz.toPlainText(),'original')
-        for index in range(10):panel.category.setCurrentIndex(index);self.assertEqual(panel.tikz_grid.count(),63)
-        panel.tabs.setCurrentIndex(1);panel.tikz.clear();panel.tikz_tool(1,0,2);self.assertIn(r'\begin{tikzpicture}',panel.tikz.toPlainText())
-
-    def test_a2tex_compile_uses_local_renderer_and_ai_part_contract(self):
-        from PySide6.QtCore import QTimer
-        panel=self.window.panel_a2;self.window.navigate(7);panel.tabs.setCurrentIndex(1);panel.tikz.setPlainText('text $x$')
-        with patch.object(m,'compile_tikz',return_value=('','test renderer failure')) as render:
-            panel.compile()
-            for worker in list(panel.workers):worker.wait(3000)
-            self.app.processEvents()
-            self.assertTrue(render.call_args.args[1]['_fragment_mode']);self.assertEqual(render.call_args.args[0],'text $x$')
-        self.assertFalse(panel.busy)
-        panel.reference_data=b'imagebytes'
-        with patch.object(panel.m,'ai_generate',return_value='OCR result') as ai:
-            panel.ocr_reference()
-            for worker in list(panel.workers):worker.wait(3000)
-            self.app.processEvents()
-            parts=ai.call_args.args[2];self.assertEqual(parts[0]['kind'],'image');self.assertEqual(parts[0]['mime'],'image/png')
-        self.assertIn('OCR result',panel.tikz.toPlainText())
-
-    def test_a2tex_invalid_clipboard_does_not_block_valid_editor(self):
-        panel=self.window.panel_a2;self.window.navigate(7)
-        panel.latex.setPlainText('Câu 1. Q\nA. 1\nB. 2\nC. 3\nD. 4')
-        self.app.clipboard().setText('not a multiple choice question');panel.transform('A2')
-        self.assertIn(r'\choice',panel.latex.toPlainText());self.assertEqual(self.app.clipboard().text(),'not a multiple choice question')
-
     def test_navigation_is_merged_and_filter_removed(self):
-        self.assertEqual(len(self.window.nav_buttons),8)
+        self.assertEqual(len(self.window.nav_buttons),7)
+        self.assertFalse(hasattr(self.window,'panel_a2'))
         self.assertEqual(self.window.panel_mc.stack.count(),5)
         self.assertFalse(hasattr(self.window,'panel_fl'))
         self.assertEqual(self.window.nav_buttons[0].text(),'Ảnh, PDF → LaTeX')
         self.assertEqual(self.window.nav_buttons[1].text(),'Ảnh, PDF → Word')
-        for index in range(8):
+        for index in range(7):
             self.window.navigate(index)
             self.assertTrue(self.window.nav_buttons[index].isChecked())
-        self.assertEqual(self.window.pages.currentWidget(),self.window.panel_a2)
+        self.assertEqual(self.window.pages.currentWidget(),self.window.panel_mau)
 
     def test_removed_settings_do_not_change_existing_values(self):
         cfg=copy.deepcopy(m.DEFAULT_CFG);cfg['temperature']=0.4;cfg['timeout']=123;cfg['retries']=2
@@ -132,7 +92,7 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual(panel.stack.currentIndex(),1)
         self.assertFalse(panel._editor_dialog.isVisible())
         rect=panel.grid.visualItemRect(panel.grid.item(0))
-        self.assertGreaterEqual(rect.width(),200)
+        self.assertGreaterEqual(rect.width(),140)
         self.assertGreaterEqual(rect.height(),240)
         self.assertIsNotNone(panel.editor)
         self.assertEqual(panel.table.columnCount(),4)
@@ -167,6 +127,71 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual(len(saved),1)
         self.assertFalse(saved[0].get('_external',False))
         self.assertEqual(saved[0]['code'],'edited copy')
+
+    def test_saving_drive_figure_twice_keeps_a_single_card(self):
+        panel=self.window.panel_tz
+        original={'id':'drive_dup','name':'Xe','code':'original','_external':True}
+        panel._external_loaded([original],[])
+        for text in ('first edit','second edit'):
+            panel._load_fig(original)
+            panel.editor.setPlainText(text)
+            panel.save_current_code()
+        saved=m.load_library()
+        self.assertEqual(len(saved),1)
+        self.assertEqual(saved[0]['source_id'],'drive_dup')
+        self.assertEqual(saved[0]['code'],'second edit')
+        self.assertEqual(panel.grid.count(),1)
+        self.assertEqual([f['id'] for f in panel.filtered()],[saved[0]['id']])
+
+    def test_gallery_sort_modes(self):
+        figs=[{'id':'a','name':'Bàn','created':'2026-01-05 10:00','chu_de':'Trụ','lop':'Lớp 9'},
+              {'id':'b','name':'Áo','created':'2026-03-01T08:00:00Z','chu_de':'Cầu','lop':'Lớp 7'},
+              {'id':'c','name':'Cột','created':'','chu_de':'','lop':''}]
+        order=lambda mode:[f['id'] for f in m.sort_figures(figs,mode)]
+        self.assertEqual(order('Mới nhất'),['b','a','c'])
+        self.assertEqual(order('Cũ nhất'),['a','b','c'])
+        self.assertEqual(order('Tên A → Z'),['b','a','c'])
+        self.assertEqual(order('Tên Z → A'),['c','a','b'])
+        self.assertEqual(order('Theo chủ đề'),['b','a','c'])
+        self.assertEqual(order('Theo khối lớp'),['b','a','c'])
+
+    def test_gallery_column_choice_sets_cards_per_row(self):
+        panel=self.window.panel_tz;self.window.navigate(5);self.app.processEvents()
+        grid=panel.grid;grid.resize(1400,700);self.app.processEvents()
+        for columns in m.GALLERY_COLUMNS:
+            panel.cb_cols.setCurrentText(f'{columns} hình');self.app.processEvents()
+            self.assertEqual((grid.viewport().width()-4)//grid.gridSize().width(),columns)
+        self.assertEqual(panel.cfg['gallery_columns'],8)
+
+    def test_sync_to_kho_moves_local_figures_and_sync_from_kho_reports(self):
+        import json as _json
+        from external_library import read_folder
+        panel=self.window.panel_tz
+        kho=Path(self.temp.name)/'kho-tikz';(kho/'hinh').mkdir(parents=True)
+        (kho/'hinh'/'xe.tex').write_text('\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}',encoding='utf-8')
+        (kho/'index.json').write_text(_json.dumps({'hinh':[{'id':'row1','ten':'Xe','ma':'hinh/xe.tex','capNhat':'a'}]}),encoding='utf-8')
+        panel.cfg['external_library_dir']=str(kho)
+        panel._external_loaded(*read_folder(kho,m.extract_tex_deps));drive=panel.library[0]
+        panel._load_fig(drive);panel.editor.setPlainText('\\begin{tikzpicture}\\draw (0,0)--(3,3);\\end{tikzpicture}');panel.save_current_code()
+        panel.add_figure=lambda:None;panel.current_fig=None
+        panel.editor.setPlainText('\\begin{tikzpicture}\\draw (0,0) circle (1);\\end{tikzpicture}');panel.figure_fields['name'].setText('Bàn')
+        panel.save_current_code()
+        self.assertEqual(len(m.load_library()),2)
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):panel.sync_to_kho()
+        self.assertEqual(m.load_library(),[])
+        panel.sync_from_kho();panel._external_loaded(*read_folder(kho,m.extract_tex_deps))
+        self.assertEqual(sorted(f['name'] for f in panel.filtered()),['Bàn','Xe'])
+        self.assertIn('(3,3)',next(f for f in panel.library if f['name']=='Xe')['code'])
+        self.assertIn('1 hình mới, 1 hình cập nhật',panel.lbl_status.text())
+
+    def test_sync_to_kho_warns_when_kho_changed_after_local_edit(self):
+        panel=self.window.panel_tz
+        drive={'id':'drive_x','name':'Xe','code':'old','created':'v1','_external':True,'_row_id':'row1'}
+        panel._external_loaded([drive],[]);panel._load_fig(drive);panel.editor.setPlainText('mine');panel.save_current_code()
+        panel._external_loaded([dict(drive,created='v2')],[])
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.No) as ask:panel.sync_to_kho()
+        self.assertIn('ghi đè',ask.call_args.args[2])
+        self.assertEqual(len(m.load_library()),1)
 
     def test_editor_saves_all_metadata_fields(self):
         panel=self.window.panel_tz

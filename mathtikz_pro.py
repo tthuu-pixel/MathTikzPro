@@ -106,8 +106,17 @@ except ImportError:
     requests = None
 
 try:
-    from pypdf import PdfReader, PdfWriter
+    import PIL
+    PIL.__version__
 except ImportError:
+    pass
+except AttributeError:
+    # A stale PIL folder left by an older install is not a usable Pillow; hide it so pypdf starts.
+    sys.modules["PIL"] = None
+
+try:
+    from pypdf import PdfReader, PdfWriter
+except Exception:
     PdfReader = PdfWriter = None
 
 try:
@@ -187,7 +196,7 @@ import ui_layout
 from skill_rules import read_rule, NORMALIZATION_POLICY, SOLUTION_POLICY, WORD_NORMALIZATION_POLICY
 from figure_io import atomic_bytes, archive_bytes
 from tex_dependencies import dependencies as complete_dependencies, render_dependencies
-from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text
+from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text, write_figures as write_kho_figures
 QPushButton = DesignButton
 QCheckBox = DesignOption
 
@@ -4518,6 +4527,37 @@ THUMB_ROW_H = 104      # chiều cao mỗi dòng để ảnh đủ rõ
 
 LOP_LIST = ["Lớp 6", "Lớp 7", "Lớp 8", "Lớp 9", "Lớp 10", "Lớp 11", "Lớp 12", "Khác"]
 LOAI_LIST = ["Đại số", "Hình học", "Thực tế", "Khác"]
+SORT_MODES = ["Mới nhất", "Cũ nhất", "Tên A → Z", "Tên Z → A", "Theo chủ đề", "Theo khối lớp"]
+GALLERY_COLUMNS = (6, 7, 8)
+DEFAULT_SORT = "Tên A → Z"
+
+
+def _figure_date(fig):
+    digits = "".join(re.findall(r"\d", str(fig.get("created") or "")))[:14]
+    return digits.ljust(14, "0") if len(digits) >= 8 else ""
+
+
+def _figure_grade(fig):
+    found = re.search(r"\d+", str(fig.get("lop") or ""))
+    return int(found.group()) if found else 99
+
+
+def sort_figures(figures, mode):
+    """Order gallery figures; ties and missing values fall back to the name."""
+    from external_library import search_text
+    name = lambda f: search_text(f.get("name", ""))
+    if mode in ("Mới nhất", "Cũ nhất"):
+        dated = sorted((f for f in figures if _figure_date(f)), key=name)
+        dated.sort(key=_figure_date, reverse=mode == "Mới nhất")
+        return dated + sorted((f for f in figures if not _figure_date(f)), key=name)
+    if mode == "Tên Z → A":
+        return sorted(figures, key=name, reverse=True)
+    if mode == "Theo chủ đề":
+        topic = lambda f: search_text(f.get("chu_de") or f.get("dang") or f.get("nhom") or "")
+        return sorted(figures, key=lambda f: (not topic(f), topic(f), name(f)))
+    if mode == "Theo khối lớp":
+        return sorted(figures, key=lambda f: (_figure_grade(f), name(f)))
+    return sorted(figures, key=name)
 DANG_LIST = ["Khác", "Đồ thị", "Thống kê", "Đường tròn", "Tam giác", "Hình thang",
              "Nón", "Nón-Đo chiều cao", "Cầu", "Trụ", "Đo chiều cao", "Đối xứng"]
 
@@ -6180,7 +6220,9 @@ class TikzManagerPanel(QWidget):
         if getattr(self.window(), "_closing", False):
             return
         if self.library_worker is not None and self.library_worker.isRunning():
+            self._reload_again = True
             return
+        self._reload_again = False
         folder = self.cfg.get("external_library_dir", DEFAULT_EXTERNAL_ROOT)
         if not folder:
             return
@@ -6201,6 +6243,81 @@ class TikzManagerPanel(QWidget):
         self.refresh_list()
         self.lb_source.setText(f"Kho Drive · {len(figures)} hình" + (f" · {len(warnings)} lưu ý" if warnings else ""))
         self.lb_source.setToolTip(self.cfg.get("external_library_dir", "") + "\n" + "\n".join(warnings[:8]))
+        if getattr(self, "_reload_again", False):
+            QTimer.singleShot(0, self.reload_external)
+        elif getattr(self, "_pull_snapshot", None) is not None:
+            before, self._pull_snapshot = self._pull_snapshot, None
+            after = {f["id"]: (f.get("code"), f.get("name"), f.get("created")) for f in figures}
+            added = sum(1 for fid in after if fid not in before)
+            changed = sum(1 for fid in after if fid in before and before[fid] != after[fid])
+            removed = sum(1 for fid in before if fid not in after)
+            self.lbl_status.setText(f"Đã đồng bộ từ kho: {added} hình mới, {changed} hình cập nhật, {removed} hình đã xóa khỏi kho.")
+
+    def _kho_folder(self):
+        return self.cfg.get("external_library_dir", DEFAULT_EXTERNAL_ROOT)
+
+    def sync_from_kho(self):
+        """Kho → app: read kho-tikz again and report what changed."""
+        self._pull_snapshot = {f["id"]: (f.get("code"), f.get("name"), f.get("created"))
+                               for f in self.library if f.get("_external")}
+        self.lbl_status.setText("Đang đồng bộ từ kho…")
+        self.reload_external()
+
+    def sync_to_kho(self):
+        """App → kho: move every figure saved only on this machine into kho-tikz."""
+        if self.library_worker is not None and self.library_worker.isRunning():
+            QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho rồi đồng bộ lại.")
+            return
+        local = [f for f in self.library if not f.get("_external")]
+        if not local:
+            QMessageBox.information(self, "Đồng bộ vào kho", "Không có hình mới hoặc hình đã sửa trên máy cần đưa vào kho.")
+            return
+        drive = {f["id"]: f for f in self.library if f.get("_external")}
+        payload, conflicts = [], []
+        for fig in local:
+            item = dict(fig)
+            source = drive.get(fig.get("source_id"))
+            if source is not None:
+                item["_row_id"] = source.get("_row_id")
+                if fig.get("source_capNhat", source.get("created")) != source.get("created"):
+                    conflicts.append(fig.get("name", ""))
+            payload.append(item)
+        updated = sum(1 for item in payload if item.get("_row_id"))
+        message = (f"Ghi {len(payload)} hình vào kho {self._kho_folder()}:\n"
+                   f"• {len(payload) - updated} hình mới\n• {updated} hình cập nhật hình đã có trong kho\n\n"
+                   "Sau khi ghi, các hình này nằm trong kho và được bỏ khỏi ngân hàng riêng trên máy.")
+        if conflicts:
+            message += ("\n\nCác hình sau đã đổi trong kho sau khi sửa trên máy, bản trên máy sẽ ghi đè:\n• "
+                        + "\n• ".join(conflicts[:10]) + ("\n…" if len(conflicts) > 10 else ""))
+        if QMessageBox.question(self, "Đồng bộ vào kho", message) != QMessageBox.Yes:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            written = write_kho_figures(self._kho_folder(), payload, THUMB_DIR)
+        except Exception as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Chưa ghi được vào kho", str(exc))
+            return
+        QApplication.restoreOverrideCursor()
+        remaining = [f for f in self.library if f.get("_external") or f.get("id") not in written]
+        try:
+            save_library(remaining)
+        except Exception as exc:
+            QMessageBox.warning(self, "Đã ghi vào kho",
+                                "Hình đã nằm trong kho nhưng chưa bỏ được khỏi ngân hàng riêng: " + str(exc))
+            self.reload_external()
+            return
+        for fid in written:
+            try:
+                Path(THUMB_DIR, fid + ".png").unlink(missing_ok=True)
+            except OSError:
+                pass
+        if self.current_fig is not None and self.current_fig.get("id") in written:
+            self.current_fig = None
+        self.library = remaining
+        self.refresh_list()
+        self.lbl_status.setText(f"Đã ghi {len(written)} hình vào kho. Đang đọc lại kho…")
+        self.reload_external()
 
     def _external_failed(self, error):
         self.lb_source.setText("Kho Drive chưa sẵn sàng")
@@ -6328,11 +6445,17 @@ class TikzManagerPanel(QWidget):
             QMessageBox.warning(self._editor_dialog,'Chưa đủ thông tin','Nhập tên hình và mã TikZ trước khi lưu.')
             return
         old=self.current_fig
-        fresh=old is None or old.get('_external')
-        fig={k:v for k,v in (old or {}).items() if not k.startswith('_')}
+        source=None
+        if old is not None and old.get('_external'):
+            # A Drive figure is edited through one local copy; saving again updates that copy.
+            source=old
+            old=next((f for f in self.library if not f.get('_external') and f.get('source_id')==source.get('id')),None)
+        fresh=old is None
+        fig={k:v for k,v in (old or source or {}).items() if not k.startswith('_')}
         if fresh:
             fig['id']=new_id()
             fig['created']=time.strftime('%Y-%m-%d %H:%M')
+            if source is not None:fig['source_id']=source['id'];fig['source_capNhat']=source.get('created','')
         fig.update(metadata);fig['deps']=fig.get('deps',getattr(self,'_draft_deps',''));fig['code']=code;fig['tenbai']=metadata['chu_de'];fig['dang']=metadata['chu_de']
         updated=[entry for entry in self.library if entry.get('id')!=fig['id']]+[fig]
         try:
@@ -6350,6 +6473,9 @@ class TikzManagerPanel(QWidget):
         if getattr(self,'_preview_code',None)==code:
             data=self._preview_bytes()
             if data:atomic_bytes(Path(THUMB_DIR)/(fig['id']+'.png'),data)
+        elif fresh and source is not None and source.get('code','').strip()==code:
+            try:shutil.copyfile(os.path.join(THUMB_DIR,source['id']+'.png'),os.path.join(THUMB_DIR,fig['id']+'.png'))
+            except OSError:pass
         self.refresh_list();self._editor_dialog.setWindowTitle(fig['name'])
         self.lbl_status.setText('Đã lưu vào ngân hàng riêng trên máy.')
 
@@ -6363,7 +6489,10 @@ class TikzManagerPanel(QWidget):
         lop = self.cb_lop.currentText()
         loai = self.cb_loai.currentText()
         out = []
-        for fig in sorted(self.library, key=lambda x: x.get("name", "").lower()):
+        overridden = {f.get("source_id") for f in self.library if not f.get("_external") and f.get("source_id")}
+        for fig in self.library:
+            if fig.get("_external") and fig.get("id") in overridden:
+                continue
             if lop != "Tất cả" and fig.get("lop") != lop:
                 continue
             if loai != "Tất cả chủ đề" and fig.get("loai") != loai:
@@ -6371,7 +6500,18 @@ class TikzManagerPanel(QWidget):
             if q and not self.chk_ai.isChecked() and search_text(q) not in fig.get("_search", search_text(fig.get("name", ""))):
                 continue
             out.append(fig)
-        return out
+        return sort_figures(out, self.cfg.get("gallery_sort", DEFAULT_SORT))
+
+    def set_sort_mode(self, *_):
+        self.cfg["gallery_sort"] = self.cb_sort.currentText()
+        save_json(TZ_CFG_FILE, self.cfg)
+        self.refresh_list()
+
+    def set_gallery_columns(self, *_):
+        columns = int(self.cb_cols.currentText().split()[0])
+        self.cfg["gallery_columns"] = columns
+        save_json(TZ_CFG_FILE, self.cfg)
+        self.grid.set_columns(columns)
 
     def refresh_list(self):
         figs = self.filtered()
@@ -6422,9 +6562,13 @@ class TikzManagerPanel(QWidget):
             item = QListWidgetItem(fig.get("name", "")[:44])
             item.setData(Qt.UserRole, fig)
             thumb = os.path.join(THUMB_DIR, fig["id"] + ".png")
-            if os.path.exists(thumb):
-                item.setIcon(QIcon(thumb))
+            try:
+                stat = os.stat(thumb)
+            except OSError:
+                stat = None
+            if stat is not None:
                 item.setData(Qt.UserRole+1,thumb)
+                item.setData(Qt.UserRole+2,f"{stat.st_mtime_ns}:{stat.st_size}")
             item.setToolTip(fig.get("name", "") if len(fig.get("name", ""))>65 else "")
             self.grid.addItem(item)
         self.lbl_status.setText(f"• {len(figs)}/{len(self.library)} hình")
@@ -7877,8 +8021,6 @@ class MainWindow(QMainWindow):
         self.panel_mc = MathConvertPanel(self)
         self.panel_tz = TikzManagerPanel(self)
         self.panel_mau = MauTrinhBayPanel(self)
-        from a2tex_ui import A2TexPanel
-        self.panel_a2 = A2TexPanel(ui_api(), self)
         ui_layout.shell(self, ui_api())
 
     def navigate(self, index):
@@ -7892,7 +8034,7 @@ class MainWindow(QMainWindow):
                 self.panel_tz.reload_external()
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
-        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày", "A2Tex-Pro"]
+        sections = ["Chuyển đổi tài liệu"] * 3 + ["Chuẩn hóa tài liệu"] * 2 + ["Thư viện hình", "Mẫu trình bày"]
         self.breadcrumb.setText(sections[index])
 
     def _on_tab_changed(self, idx):

@@ -68,3 +68,14 @@ class RegressionTests(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
+
+class StalePillowFolderTests(unittest.TestCase):
+    def test_startup_survives_stale_pil_namespace_from_older_install(self):
+        # An old install left _internal/PIL without __init__.py: it imports as a module with no __version__.
+        import subprocess, sys
+        root=Path(__file__).resolve().parents[1]
+        env=dict(os.environ,QT_QPA_PLATFORM='offscreen',PYTHONPATH=str(root))
+        code='import sys,types;sys.modules["PIL"]=types.ModuleType("PIL");import mathtikz_pro as m;print(m.PdfReader is not None)'
+        result=subprocess.run([sys.executable,'-c',code],env=env,capture_output=True,text=True,timeout=120)
+        self.assertEqual(result.returncode,0,result.stderr[-800:])
+        self.assertEqual(result.stdout.strip().splitlines()[-1],'True')

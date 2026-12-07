@@ -1,14 +1,15 @@
 """Original vector icon family and shared desktop visual system."""
 import re
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 from image_geometry import thumbnail_image,content_image,fitted_rect
 import os
-from PySide6.QtCore import Qt, QSize, QRectF, Signal
+from PySide6.QtCore import Qt, QSize, QRectF, QPointF, Signal
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath, QFont, QFontDatabase, QLinearGradient
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QPushButton, QLabel, QWidget, QCheckBox,
-                               QStyledItemDelegate, QListWidget, QAbstractItemView)
+                               QStyledItemDelegate, QListWidget, QAbstractItemView, QStyle)
 
 PATHS = {
     'latex': '<path d="M7 3H15L20 8V21H4V3Z M14 3V9H20 M9 12L6 15L9 18 M15 12L18 15L15 18"/>',
@@ -175,44 +176,81 @@ def polish(root):
                 widget.setIconSize(QSize(18, 18))
 
 
+COMPACT_CARD = 230
+
+
 def card_actions(rect):
+    if rect.width() < COMPACT_CARD:
+        return [('delete',QRectF(rect.left()+7,rect.top()+7,38,25),'Xóa'),
+                ('zip',QRectF(rect.right()-82,rect.top()+7,36,25),'ZIP'),
+                ('edit',QRectF(rect.right()-43,rect.top()+7,36,25),'Edit')]
     return [('delete',QRectF(rect.left()+10,rect.top()+10,50,31),'Xóa'),
             ('zip',QRectF(rect.right()-112,rect.top()+10,46,31),'ZIP'),
             ('edit',QRectF(rect.right()-60,rect.top()+10,50,31),'Edit')]
 
 
+def card_height(width):
+    """Card height for a grid cell of the given width."""
+    return 360 if width-12 >= COMPACT_CARD else int(width*0.8)+120
+
+
 class FigureCardDelegate(QStyledItemDelegate):
+    _CACHE_LIMIT = 600
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._cache = OrderedDict()
+
     def sizeHint(self, option, index):
-        return QSize(max(210, self.parent().gridSize().width()), 360)
+        return self.parent().gridSize()
+
+    def _thumbnail(self, index, viewport, ratio):
+        """Scaled preview pixmap, cached so scrolling does not reload or rescale images."""
+        source_path=index.data(Qt.UserRole+1)
+        stamp=index.data(Qt.UserRole+2)
+        picture=index.data(Qt.DecorationRole)
+        key=(source_path or id(picture), stamp, int(viewport.width()), int(viewport.height()), ratio)
+        cached=self._cache.get(key)
+        if cached is not None:
+            self._cache.move_to_end(key);return cached
+        prepared=thumbnail_image(source_path) if source_path else None
+        if (prepared is None or prepared.isNull()) and isinstance(picture, QIcon) and not picture.isNull():
+            prepared=content_image(picture.pixmap(QSize(640,640)).toImage())
+        if prepared is None or prepared.isNull():
+            return None
+        target=fitted_rect(prepared.size(),viewport)
+        pixmap=QPixmap.fromImage(prepared.scaled(max(1,round(target.width()*ratio)),max(1,round(target.height()*ratio)),
+                                                 Qt.KeepAspectRatio,Qt.SmoothTransformation))
+        pixmap.setDevicePixelRatio(ratio)
+        self._cache[key]=pixmap
+        while len(self._cache)>self._CACHE_LIMIT:self._cache.popitem(last=False)
+        return pixmap
 
     def paint(self, painter, option, index):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(option.rect).adjusted(6, 6, -6, -6)
+        compact = rect.width() < COMPACT_CARD
         fig = index.data(Qt.UserRole) or {}
-        selected = bool(option.state & __import__('PySide6.QtWidgets', fromlist=['QStyle']).QStyle.State_Selected)
+        selected = bool(option.state & QStyle.State_Selected)
         path = QPainterPath()
         path.addRoundedRect(rect, 13, 13)
         painter.fillPath(path, QColor('#DCE8FF' if selected else '#F8FAFF'))
         painter.setClipPath(path)
-        image_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() - 115)
+        text_height = 84 if compact else 115
+        image_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() - text_height)
         painter.fillRect(image_rect, QColor('#FFFFFF'))
-        viewport=image_rect.adjusted(10,49,-10,-9)
-        picture = index.data(Qt.DecorationRole)
-        source_path=index.data(Qt.UserRole+1)
-        prepared=thumbnail_image(source_path) if source_path else None
-        if prepared is not None and not prepared.isNull():
-            painter.setRenderHint(QPainter.SmoothPixmapTransform)
-            painter.drawImage(fitted_rect(prepared.size(),viewport),prepared,QRectF(prepared.rect()))
-        elif isinstance(picture, QIcon) and not picture.isNull():
-            prepared=content_image(picture.pixmap(QSize(640,640)).toImage())
-            painter.setRenderHint(QPainter.SmoothPixmapTransform)
-            painter.drawImage(fitted_rect(prepared.size(),viewport),prepared,QRectF(prepared.rect()))
+        viewport=image_rect.adjusted(8,38,-8,-6) if compact else image_rect.adjusted(10,49,-10,-9)
+        ratio=painter.device().devicePixelRatioF() if painter.device() else 1.0
+        pixmap=self._thumbnail(index, viewport, ratio)
+        if pixmap is not None:
+            size=pixmap.deviceIndependentSize()
+            painter.drawPixmap(QPointF(viewport.center().x()-size.width()/2, viewport.center().y()-size.height()/2), pixmap)
         else:
             pix = raster_svg(svg('geometry', '#7E95AA'), 42)
             painter.drawPixmap(int(viewport.center().x()-21), int(viewport.center().y()-30), pix)
             painter.setPen(QColor('#7B8EA0'))
-            painter.setFont(QFont('Segoe UI', 9))
+            painter.setFont(QFont('Segoe UI', 8 if compact else 9))
             painter.drawText(QRectF(viewport.x(), viewport.center().y()+16, viewport.width(), 20), Qt.AlignCenter, 'Chưa có ảnh xem trước')
         painter.setClipping(False)
         for key,button_rect,label in card_actions(rect):
@@ -220,30 +258,44 @@ class FigureCardDelegate(QStyledItemDelegate):
             painter.setPen(Qt.NoPen);painter.setBrush(QColor('#D6DDEA' if protected else '#3158B9'))
             painter.drawRoundedRect(button_rect,7,7)
             painter.setPen(QColor('#7B879C' if protected else ('#FFCDCD' if key=='delete' else '#FFFFFF')))
-            painter.setFont(QFont('Segoe UI',10,QFont.DemiBold))
+            painter.setFont(QFont('Segoe UI',8 if compact else 10,QFont.DemiBold))
             painter.drawText(button_rect,Qt.AlignCenter,label)
-        painter.setFont(QFont('Segoe UI', 10, QFont.DemiBold))
-        painter.setPen(QColor('#1F3570'))
-        title_rect=QRectF(rect.x()+14, image_rect.bottom()+10, rect.width()-28, 36)
-        painter.drawText(title_rect, Qt.TextWordWrap, str(fig.get('name','Hình chưa đặt tên'))[:65])
-        painter.setFont(QFont('Segoe UI', 8))
+        name=str(fig.get('name','Hình chưa đặt tên'))
+        description=str(fig.get('mo_ta') or fig.get('tu_khoa') or '')
         tag=str(fig.get('loai') or 'TikZ')
-        tag_width=min(rect.width()-28, max(48, painter.fontMetrics().horizontalAdvance(tag)+18))
-        badge=QRectF(rect.x()+14, image_rect.bottom()+51, tag_width, 23)
+        left=rect.x()+(10 if compact else 14);inner=rect.width()-(20 if compact else 28)
+        painter.setFont(QFont('Segoe UI', 9 if compact else 10, QFont.DemiBold))
+        painter.setPen(QColor('#1F3570'))
+        if compact:
+            painter.drawText(QRectF(left, image_rect.bottom()+8, inner, 22), Qt.AlignLeft|Qt.AlignVCenter,
+                             painter.fontMetrics().elidedText(name, Qt.ElideRight, int(inner)))
+        else:
+            painter.drawText(QRectF(left, image_rect.bottom()+10, inner, 36), Qt.TextWordWrap, name[:65])
+        painter.setFont(QFont('Segoe UI', 8))
+        tag_width=min(inner, max(48, painter.fontMetrics().horizontalAdvance(tag)+18))
+        badge=QRectF(left, image_rect.bottom()+(34 if compact else 51), tag_width, 21 if compact else 23)
         painter.setBrush(QColor('#E5EDFF'))
         painter.setPen(Qt.NoPen)
         painter.drawRoundedRect(badge, 5, 5)
         painter.setPen(QColor('#3158B9'))
         painter.drawText(badge, Qt.AlignCenter, tag)
         painter.setPen(QColor('#6377A1'))
-        description=str(fig.get('mo_ta') or fig.get('tu_khoa') or '')
-        painter.drawText(QRectF(rect.x()+14,image_rect.bottom()+82,rect.width()-28,25),Qt.TextWordWrap,description[:85])
+        if compact:
+            painter.drawText(QRectF(left,image_rect.bottom()+58,inner,20),Qt.AlignLeft|Qt.AlignVCenter,
+                             painter.fontMetrics().elidedText(description, Qt.ElideRight, int(inner)))
+        else:
+            painter.drawText(QRectF(left,image_rect.bottom()+82,inner,25),Qt.TextWordWrap,description[:85])
         if selected:
-            badge=QRectF(rect.right()-114,image_rect.bottom()+49,104,27)
-            painter.setBrush(QColor('#173E98'));painter.setPen(Qt.NoPen);painter.drawRoundedRect(badge,7,7)
-            painter.setPen(QColor('#FFFFFF'));painter.setFont(QFont('Segoe UI',10,QFont.Bold))
-            painter.drawPixmap(int(badge.left()+8),int(badge.top()+6),raster_svg(svg('check','#FFFFFF'),15))
-            painter.drawText(badge.adjusted(17,0,0,0),Qt.AlignCenter,'Đã chọn')
+            painter.setBrush(QColor('#173E98'));painter.setPen(Qt.NoPen)
+            if compact:
+                badge=QRectF(rect.right()-34,image_rect.bottom()+33,24,23);painter.drawRoundedRect(badge,6,6)
+                painter.drawPixmap(int(badge.left()+5),int(badge.top()+4),raster_svg(svg('check','#FFFFFF'),15))
+            else:
+                badge=QRectF(rect.right()-114,image_rect.bottom()+49,104,27)
+                painter.drawRoundedRect(badge,7,7)
+                painter.setPen(QColor('#FFFFFF'));painter.setFont(QFont('Segoe UI',10,QFont.Bold))
+                painter.drawPixmap(int(badge.left()+8),int(badge.top()+6),raster_svg(svg('check','#FFFFFF'),15))
+                painter.drawText(badge.adjusted(17,0,0,0),Qt.AlignCenter,'Đã chọn')
         painter.setBrush(Qt.NoBrush)
         painter.setPen(QPen(QColor('#123B95' if selected else '#C9D9FF'), 4 if selected else 1))
         painter.drawRoundedRect(rect, 13, 13)
@@ -255,9 +307,11 @@ class FigureGallery(QListWidget):
     copyRequested = Signal(dict)
     zipRequested = Signal(dict)
     deleteRequested = Signal(dict)
+    MIN_CARD = 150
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.columns = 7
         self.setViewMode(QListWidget.IconMode)
         self.setResizeMode(QListWidget.Adjust)
         self.setMovement(QListWidget.Static)
@@ -269,12 +323,23 @@ class FigureGallery(QListWidget):
         self.setGridSize(QSize(280, 360))
         self.setObjectName('figureGallery')
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+        self.verticalScrollBar().setSingleStep(48)
+
+    def set_columns(self, columns):
+        self.columns = max(1, int(columns))
+        self._layout_cards()
+
+    def _layout_cards(self):
+        width=max(self.MIN_CARD, self.viewport().width()-4)
+        columns=max(1, min(self.columns, width//self.MIN_CARD))
+        cell=width//columns
+        size=QSize(cell, card_height(cell))
+        if size!=self.gridSize():self.setGridSize(size)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        width=max(220, self.viewport().width()-8)
-        columns=max(1,width//275)
-        self.setGridSize(QSize(width//columns,360))
+        self._layout_cards()
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
