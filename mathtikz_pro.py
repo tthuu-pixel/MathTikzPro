@@ -209,7 +209,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_VERSION = "0.4.3"
+APP_VERSION = "0.4.4"
 APP_NAME = f"MathTikzPro {APP_VERSION} — Mr.Huu"
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
