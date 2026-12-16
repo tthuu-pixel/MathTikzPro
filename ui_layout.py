@@ -181,6 +181,8 @@ def gallery(panel,m):
     sync_up=button('Đồng bộ vào kho',panel.sync_to_kho,'upload');sync_up.setToolTip('Ghi các hình mới hoặc đã sửa trên máy vào thư mục kho-tikz.')
     sync_down=button('Đồng bộ từ kho',panel.sync_from_kho,'download');sync_down.setToolTip('Đọc lại kho-tikz để lấy hình mới và hình đã cập nhật.')
     row.addWidget(sync_up);row.addWidget(sync_down)
+    many=button('Thêm nhiều hình',lambda:panel.add_many_figures(),'upload');many.setToolTip('Chọn nhiều file .tex cùng lúc; mỗi khối tikzpicture thành một hình trong kho.')
+    row.addWidget(many)
     row.addWidget(button('Thêm hình',panel.add_figure,'plus',True))
     root.addLayout(row)
     filter_frame,filter_layout=card();filter_layout.setContentsMargins(14,12,14,12)

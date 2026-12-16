@@ -75,7 +75,7 @@ try:
                                QTextCharFormat, QGuiApplication)
     from PySide6.QtWidgets import (
         QApplication, QAbstractItemView, QCheckBox, QComboBox, QDialog,
-        QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
+        QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
         QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
         QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
         QProgressBar, QProgressDialog, QPushButton, QScrollArea, QSpinBox,
@@ -6147,6 +6147,184 @@ class ScanDialog(QDialog):
 
 
 # ----------------------------------------------------------------------------
+# Thêm nhiều hình: chọn nhiều file .tex, mỗi khối tikzpicture thành một hình
+# ----------------------------------------------------------------------------
+def read_tex_figures(paths, known_hashes=()):
+    """Đọc các file .tex, trả về danh sách hình (mỗi khối tikzpicture một hình).
+
+    Tên hình lấy theo tên file; file có nhiều khối thì thêm số thứ tự.
+    Hình trùng mã với kho (``known_hashes``) hoặc trùng nhau được đánh dấu "Trùng"."""
+    seen = set(known_hashes)
+    items = []
+    for path in paths:
+        stem = Path(path).stem
+        base = {"path": str(path), "file": Path(path).name, "code": "", "deps": "", "hash": "",
+                "name": stem, "loai": "Khác", "save": False}
+        try:
+            text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            items.append(dict(base, status="Lỗi đọc file", note=str(exc)))
+            continue
+        blocks = extract_tikz_blocks(text)
+        if not blocks:
+            items.append(dict(base, status="Không có hình", note="Không thấy khối tikzpicture."))
+            continue
+        deps = extract_tex_deps(text)
+        for index, (_start, _end, code) in enumerate(blocks, 1):
+            digest = code_hash(code)
+            duplicate = digest in seen
+            seen.add(digest)
+            items.append(dict(base, code=code, deps=deps, hash=digest,
+                              name=stem if len(blocks) == 1 else f"{stem} ({index})",
+                              loai=classify_loai(code, stem.replace("_", " ")),
+                              status="Trùng" if duplicate else "Mới", save=not duplicate, note=""))
+    return items
+
+
+class BulkTexImportDialog(QDialog):
+    """Xem lại các hình đọc từ nhiều file .tex trước khi thêm vào kho."""
+    COL_SAVE, COL_NAME, COL_LOAI, COL_FILE, COL_STATUS = range(5)
+    AUTO_LOAI = "Tự nhận dạng"
+    NO_LOP = "Chưa gắn khối"
+
+    def __init__(self, items, known_hashes, can_push, parent=None):
+        super().__init__(parent)
+        self.items = items
+        self.known_hashes = set(known_hashes)
+        self.setWindowTitle("Thêm nhiều hình từ file .tex")
+        self.resize(1000, 640)
+        root = QVBoxLayout(self)
+        root.setSpacing(12)
+        self.lb_summary = QLabel()
+        self.lb_summary.setWordWrap(True)
+        root.addWidget(self.lb_summary)
+
+        common = QGridLayout()
+        common.setHorizontalSpacing(14)
+        self.cb_loai = QComboBox(); self.cb_loai.addItems([self.AUTO_LOAI] + LOAI_LIST)
+        self.cb_lop = QComboBox(); self.cb_lop.addItems([self.NO_LOP] + LOP_LIST)
+        self.ed_nhom = QLineEdit(); self.ed_nhom.setPlaceholderText("Ví dụ: Đồ vật trong nhà (có thể để trống)")
+        self.ed_chu_de = QLineEdit(); self.ed_chu_de.setPlaceholderText("Có thể để trống")
+        for col, (label, widget) in enumerate((("Loại hình (cho tất cả)", self.cb_loai), ("Khối lớp", self.cb_lop),
+                                               ("Nhóm", self.ed_nhom), ("Chủ đề", self.ed_chu_de))):
+            common.addWidget(QLabel(label), 0, col)
+            common.addWidget(widget, 1, col)
+            common.setColumnStretch(col, 1)
+        root.addLayout(common)
+
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Thêm", "Tên hình (bấm đúp để sửa)", "Loại", "File nguồn", "Trạng thái"])
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(self.COL_NAME, QHeaderView.Stretch)
+        for col in (self.COL_SAVE, self.COL_LOAI, self.COL_FILE, self.COL_STATUS):
+            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.itemChanged.connect(self._item_changed)
+        root.addWidget(self.table, 1)
+
+        tools = QHBoxLayout()
+        tools.addWidget(ui_layout.button("Chọn thêm file…", self.add_files, "plus"))
+        tools.addWidget(ui_layout.button("Chọn tất cả hình mới", lambda: self._check_all(True), "select"))
+        tools.addWidget(ui_layout.button("Bỏ chọn tất cả", lambda: self._check_all(False), "clear"))
+        tools.addStretch(1)
+        root.addLayout(tools)
+
+        bottom = QHBoxLayout()
+        self.chk_push = DesignOption("Ghi luôn vào kho Drive (kho-tikz) sau khi tạo ảnh")
+        self.chk_push.setChecked(can_push)
+        self.chk_push.setEnabled(can_push)
+        self.chk_push.setToolTip("Bỏ chọn thì hình chỉ lưu trên máy; sau này bấm 'Đồng bộ vào kho' để đưa lên." if can_push
+                                 else "Chưa tìm thấy thư mục kho Drive; hình sẽ lưu trên máy.")
+        bottom.addWidget(self.chk_push)
+        bottom.addStretch(1)
+        bottom.addWidget(ui_layout.button("Hủy", self.reject))
+        self.b_ok = ui_layout.button("Thêm vào kho", self.accept, "check", True)
+        bottom.addWidget(self.b_ok)
+        root.addLayout(bottom)
+        self.refresh()
+        polish(self)
+
+    def add_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Chọn các file .tex", "", "LaTeX (*.tex)")
+        if not paths:
+            return
+        hashes = self.known_hashes | {it["hash"] for it in self.items if it["hash"]}
+        self.items.extend(read_tex_figures(paths, hashes))
+        self.refresh()
+
+    def _check_all(self, checked):
+        for it in self.items:
+            it["save"] = checked and it["status"] == "Mới"
+        self.refresh()
+
+    def refresh(self):
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self.items))
+        for row, it in enumerate(self.items):
+            usable = it["status"] == "Mới"
+            check = QTableWidgetItem()
+            check.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled) if usable else Qt.NoItemFlags)
+            check.setCheckState(Qt.Checked if it["save"] else Qt.Unchecked)
+            self.table.setItem(row, self.COL_SAVE, check)
+            name = QTableWidgetItem(it["name"])
+            if not usable:
+                name.setFlags(name.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(row, self.COL_NAME, name)
+            for col, text in ((self.COL_LOAI, it["loai"] if usable else ""), (self.COL_FILE, it["file"]),
+                              (self.COL_STATUS, it["status"])):
+                cell = QTableWidgetItem(text)
+                cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                if col == self.COL_STATUS and not usable:
+                    cell.setForeground(QColor("#c62828"))
+                    cell.setToolTip(it.get("note", "") or "Mã hình này đã có trong kho.")
+                self.table.setItem(row, col, cell)
+        self.table.blockSignals(False)
+        self._update_summary()
+
+    def _item_changed(self, cell):
+        it = self.items[cell.row()]
+        if cell.column() == self.COL_SAVE:
+            it["save"] = cell.checkState() == Qt.Checked
+        elif cell.column() == self.COL_NAME:
+            it["name"] = cell.text().strip() or Path(it["file"]).stem
+        self._update_summary()
+
+    def _update_summary(self):
+        files = len({it["path"] for it in self.items})
+        new = sum(1 for it in self.items if it["status"] == "Mới")
+        dup = sum(1 for it in self.items if it["status"] == "Trùng")
+        bad = sum(1 for it in self.items if it["status"] not in ("Mới", "Trùng"))
+        chosen = sum(1 for it in self.items if it["save"])
+        text = f"{files} file · {new} hình mới"
+        if dup:
+            text += f" · {dup} hình trùng với kho (bỏ qua)"
+        if bad:
+            text += f" · {bad} file không đọc được hình"
+        self.lb_summary.setText(text + f". Đã chọn {chosen} hình.")
+        self.b_ok.setEnabled(chosen > 0)
+        self.b_ok.setText(f"Thêm {chosen} hình vào kho" if chosen else "Thêm vào kho")
+
+    def figures(self):
+        """Các hình đã chọn, ở dạng lưu trong thư viện."""
+        loai = self.cb_loai.currentText()
+        lop = self.cb_lop.currentText()
+        nhom = self.ed_nhom.text().strip()
+        chu_de = self.ed_chu_de.text().strip()
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        out = []
+        for it in self.items:
+            if not it["save"] or it["status"] != "Mới":
+                continue
+            out.append({"id": new_id(), "name": it["name"], "lop": "" if lop == self.NO_LOP else lop,
+                        "loai": it["loai"] if loai == self.AUTO_LOAI else loai,
+                        "dang": chu_de, "tenbai": chu_de, "chu_de": chu_de, "nhom": nhom,
+                        "tu_khoa": "", "mo_ta": "", "code": it["code"], "deps": it["deps"],
+                        "source": it["file"], "created": stamp})
+        return out
+
+
+# ----------------------------------------------------------------------------
 # Cửa sổ chính
 # ----------------------------------------------------------------------------
 SAMPLE_CODE = r"""\begin{tikzpicture}[scale=1, font=\footnotesize, line join=round, line cap=round]
@@ -6670,6 +6848,99 @@ class TikzManagerPanel(QWidget):
         self.preview.set_message('Nhập mã TikZ rồi bấm Build hình (F5).')
         self._editor_dialog.setWindowTitle('Thêm hình')
         self._editor_dialog.exec()
+
+    def add_many_figures(self, paths=None):
+        """Chọn nhiều file .tex, xem lại rồi thêm tất cả vào kho cùng lúc."""
+        if paths is None:
+            paths, _ = QFileDialog.getOpenFileNames(self, "Chọn các file .tex cần thêm vào kho", "", "LaTeX (*.tex)")
+        if not paths:
+            return
+        known = {code_hash(f.get("code", "")) for f in self.library}
+        items = read_tex_figures(paths, known)
+        if not any(it["status"] == "Mới" for it in items):
+            bad = [it for it in items if it["status"] not in ("Mới", "Trùng")]
+            QMessageBox.information(self, "Không có hình mới",
+                "Các file đã chọn không có hình mới."
+                + (f"\n{len(bad)} file không có khối tikzpicture hoặc không đọc được." if bad else
+                   "\nMọi hình đều đã có trong kho."))
+            return
+        kho = self._kho_folder()
+        dialog = BulkTexImportDialog(items, known, bool(kho) and os.path.isdir(kho), self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        figures = dialog.figures()
+        if not figures:
+            return
+        updated = self.library + figures
+        try:
+            save_library(updated)
+        except Exception as exc:
+            QMessageBox.warning(self, "Chưa thêm được hình", str(exc))
+            return
+        self.library = updated
+        self.refresh_list()
+        push = dialog.chk_push.isChecked() and dialog.chk_push.isEnabled()
+        self.lbl_status.setText(f"Đã thêm {len(figures)} hình. Đang tạo ảnh xem trước…")
+        self._render_imported(figures, push)
+
+    def _render_imported(self, figures, push):
+        """Tạo ảnh cho các hình vừa thêm; xong thì (nếu chọn) ghi vào kho Drive."""
+        self.lb_auto.setText("⏳ Đang tạo ảnh cho %d hình vừa thêm..." % len(figures))
+        self.lb_auto.setVisible(True)
+        worker = BatchThumbWorker(figures, dict(self.cfg))
+        # Giữ tham chiếu tới khi luồng chạy xong, kể cả khi người dùng nhập tiếp lượt khác.
+        self._old_workers.append(worker)
+        worker.finished.connect(lambda w=worker: self._drop_worker(w))
+
+        def progress(i, total, name):
+            self.lb_auto.setText("⏳ Đang tạo ảnh: %d/%d — %s" % (i, total, name))
+
+        def finished(ok, fail):
+            self.lb_auto.setText("✔ Đã tạo ảnh %d hình%s." % (ok, ", %d lỗi" % fail if fail else ""))
+            QTimer.singleShot(6000, lambda: self.lb_auto.setVisible(False))
+            self.refresh_list()
+            if push:
+                self._push_imported(figures)
+            else:
+                self.lbl_status.setText(f"Đã thêm {len(figures)} hình vào ngân hàng trên máy. "
+                                        "Bấm 'Đồng bộ vào kho' khi muốn đưa lên kho Drive.")
+
+        worker.progress.connect(progress)
+        worker.done.connect(finished)
+        worker.start()
+
+    def _push_imported(self, figures):
+        if self.library_worker is not None and self.library_worker.isRunning():
+            QTimer.singleShot(1500, lambda: self._push_imported(figures))
+            return
+        ids = {f["id"] for f in figures}
+        payload = [dict(f) for f in self.library if f.get("id") in ids and not f.get("_external")]
+        if not payload:
+            return
+        try:
+            written = write_kho_figures(self._kho_folder(), payload, THUMB_DIR)
+        except Exception as exc:
+            QMessageBox.warning(self, "Chưa ghi được vào kho Drive",
+                                str(exc) + "\n\nHình vẫn được lưu trên máy; bấm 'Đồng bộ vào kho' để thử lại.")
+            return
+        remaining = [f for f in self.library if f.get("_external") or f.get("id") not in written]
+        try:
+            save_library(remaining)
+        except Exception as exc:
+            QMessageBox.warning(self, "Đã ghi vào kho", "Hình đã nằm trong kho nhưng chưa bỏ được khỏi ngân hàng trên máy: " + str(exc))
+            self.reload_external()
+            return
+        for fid in written:
+            try:
+                Path(THUMB_DIR, fid + ".png").unlink(missing_ok=True)
+            except OSError:
+                pass
+        if self.current_fig is not None and self.current_fig.get("id") in written:
+            self.current_fig = None
+        self.library = remaining
+        self.refresh_list()
+        self.lbl_status.setText(f"Đã ghi {len(written)} hình mới vào kho Drive. Đang đọc lại kho…")
+        self.reload_external()
 
     def edit_info(self, *_):
         if not self.current_fig:
