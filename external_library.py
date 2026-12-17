@@ -177,6 +177,7 @@ def write_figures(folder,figures,thumbnail_dir=None):
     raw,rows=read_index(root)
     by_id={str(r.get('id') or r.get('ma')):r for r in rows if isinstance(r,dict)}
     used_pics={r.get('tenPic') for r in rows if isinstance(r,dict) and r.get('tenPic')}
+    if (root/'pic').is_dir():used_pics|={p.stem for p in (root/'pic').glob('*.tex')}  # never overwrite a file on disk
     used_paths={str(r.get('ma','')).lower() for r in rows if isinstance(r,dict)}
     common=(root/'macro-chung.tex').read_text(encoding='utf-8-sig') if (root/'macro-chung.tex').is_file() else ''
     written={}
@@ -228,3 +229,49 @@ def write_figures(folder,figures,thumbnail_dir=None):
     else:raw=rows
     _atomic_write(root/'index.json',json.dumps(raw,ensure_ascii=False,indent=1))
     return written
+
+
+def broken_rows(folder):
+    """Rows of index.json whose code file (``ma``) no longer exists, e.g. deleted by hand in Drive."""
+    root=Path(folder)
+    _raw,rows=read_index(root)
+    broken=[]
+    for row in rows:
+        if not isinstance(row,dict):continue
+        try:
+            path=contained_file(root,row.get('ma',''))
+        except ValueError:
+            continue
+        if path is None or not path.is_file():broken.append(row)
+    return broken
+
+
+def prune_broken(folder,remove_ids=None):
+    """Drop rows whose code file is gone, with their pic/anh files; return the removed rows.
+
+    Only rows that are still broken now are touched; ``remove_ids`` limits it to rows the
+    user confirmed. A file still used by another row is kept. index.json is replaced last."""
+    root=Path(folder)
+    if not (root/'hinh').is_dir():raise ValueError('Không thấy thư mục hinh trong kho, chưa dọn để tránh xóa nhầm: '+str(root))
+    raw,rows=read_index(root)
+    current=broken_rows(root);keys={str(r.get('id') or r.get('ma')) for r in current}
+    if remove_ids is not None:keys&={str(k) for k in remove_ids}
+    removed=[r for r in rows if isinstance(r,dict) and str(r.get('id') or r.get('ma')) in keys]
+    kept=[r for r in rows if not (isinstance(r,dict) and str(r.get('id') or r.get('ma')) in keys)]
+    if not removed:return []
+    if not kept and rows:raise ValueError('Mọi mục trong kho đều thiếu tệp mã. Kiểm tra Google Drive đã đồng bộ chưa; chưa dọn gì.')
+    still_used={str(r.get(k,'')).lower() for r in kept if isinstance(r,dict) for k in ('pic','anh','ma')}
+    if isinstance(raw,dict):
+        raw=dict(raw);raw['hinh']=kept;raw['soHinh']=len(kept);raw['xuatLuc']=now_stamp()
+    else:raw=kept
+    _atomic_write(root/'index.json',json.dumps(raw,ensure_ascii=False,indent=1))
+    for row in removed:
+        for key in ('pic','anh'):
+            relative=str(row.get(key) or '')
+            if not relative or relative.lower() in still_used:continue
+            try:
+                target=contained_file(root,relative)
+                if target is not None and target.is_file():target.unlink()
+            except (OSError,ValueError):
+                pass
+    return removed

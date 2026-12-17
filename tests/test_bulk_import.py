@@ -14,7 +14,7 @@ WINDOWS=[]
 PIC='\\begin{tikzpicture}\\draw (0,0)--(%d,1);\\end{tikzpicture}'
 
 
-class BulkTexImportTests(unittest.TestCase):
+class PanelCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         global APP
@@ -42,6 +42,8 @@ class BulkTexImportTests(unittest.TestCase):
     def tex(self,name,text):
         path=self.root/name;path.write_text(text,encoding='utf-8');return str(path)
 
+
+class BulkTexImportTests(PanelCase):
     def test_read_names_by_file_and_marks_duplicates_and_empty_files(self):
         one=self.tex('ly_nuoc.tex','\\documentclass[tikz]{standalone}\n\\usetikzlibrary{calc}\n\\begin{document}\n'+PIC%1+'\n\\end{document}')
         two=self.tex('hai_hinh.tex',PIC%2+'\n'+PIC%3)
@@ -91,6 +93,70 @@ class BulkTexImportTests(unittest.TestCase):
         self.assertEqual(m.load_library(),[])
         loaded,_=read_folder(kho,m.extract_tex_deps)
         self.assertEqual([f['name'] for f in loaded],['xe_dap'])
+
+
+class KhoMaintenanceTests(PanelCase):
+    def make_kho(self):
+        kho=self.root/'kho-tikz';kho.mkdir()
+        (kho/'index.json').write_text(json.dumps({'hinh':[]}),encoding='utf-8')
+        self.panel.cfg['external_library_dir']=str(kho)
+        return kho
+
+    def push(self,paths):
+        with patch.object(m.BulkTexImportDialog,'exec',return_value=m.QDialog.Accepted),\
+             patch.object(m.TikzManagerPanel,'_render_imported') as render:
+            self.panel.add_many_figures(paths)
+        self.panel._push_imported(render.call_args.args[0])
+        from external_library import read_folder
+        self.panel._external_loaded(*read_folder(self.panel._kho_folder(),m.extract_tex_deps))
+
+    def rows(self,kho):
+        return json.loads((kho/'index.json').read_text(encoding='utf-8'))['hinh']
+
+    def test_reimport_same_name_replaces_kho_row_instead_of_adding_copy(self):
+        kho=self.make_kho()
+        self.push([self.tex('ban_co.tex','\\definecolor{nau}{RGB}{1,2,3}\n'+PIC%1)])
+        first=self.rows(kho)[0]
+        newer=self.root/'v2';newer.mkdir()
+        path=str(newer/'ban_co.tex');Path(path).write_text(PIC%9,encoding='utf-8')
+        items=m.read_tex_figures([path],m.figure_hashes(self.panel.library),self.panel._figures_by_name())
+        self.assertEqual(items[0]['status'],'Thay bản cũ')
+        self.push([path])
+        rows=self.rows(kho)
+        self.assertEqual(len(rows),1)
+        self.assertEqual((rows[0]['id'],rows[0]['ma'],rows[0]['tenPic']),(first['id'],first['ma'],first['tenPic']))
+        self.assertIn('(9,1)',(kho/rows[0]['ma']).read_text(encoding='utf-8'))
+        self.assertEqual(len(list((kho/'pic').glob('*.tex'))),1)
+
+    def test_same_code_already_in_kho_with_dependencies_is_duplicate(self):
+        self.make_kho()
+        text='\\definecolor{nau}{RGB}{1,2,3}\n'+PIC%2
+        self.push([self.tex('xe.tex',text)])
+        items=m.read_tex_figures([self.tex('xe_khac.tex',text)],m.figure_hashes(self.panel.library))
+        self.assertEqual(items[0]['status'],'Trùng')
+
+    def test_clean_kho_drops_rows_whose_code_file_was_deleted(self):
+        from external_library import broken_rows
+        kho=self.make_kho()
+        self.push([self.tex('mot.tex',PIC%1),self.tex('hai.tex',PIC%2)])
+        rows=self.rows(kho);gone=next(r for r in rows if r['ten']=='mot');kept=next(r for r in rows if r['ten']=='hai')
+        (kho/gone['ma']).unlink()
+        self.assertEqual([r['ten'] for r in broken_rows(kho)],['mot'])
+        with patch.object(m.QMessageBox,'question',return_value=m.QMessageBox.Yes):self.panel.clean_kho()
+        self.assertEqual([r['ten'] for r in self.rows(kho)],['hai'])
+        self.assertFalse((kho/gone['pic']).exists())
+        self.assertTrue((kho/kept['pic']).exists())
+        # Lần nhập sau dùng lại tên pic đã trống, không sinh hậu tố 2, 3.
+        self.push([self.tex('mot.tex',PIC%5)])
+        self.assertIn('mot',{r['tenPic'] for r in self.rows(kho)})
+
+    def test_clean_kho_refuses_when_every_file_is_missing(self):
+        from external_library import prune_broken
+        kho=self.make_kho()
+        self.push([self.tex('mot.tex',PIC%1)])
+        for f in (kho/'hinh').rglob('*.tex'):f.unlink()
+        with self.assertRaises(ValueError):prune_broken(kho)
+        self.assertEqual(len(self.rows(kho)),1)
 
 
 if __name__=='__main__':

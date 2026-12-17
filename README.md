@@ -1,4 +1,4 @@
-# MathTikzPro 0.4.4 — Mr.Huu
+# MathTikzPro 0.4.5 — Mr.Huu
 
 Ứng dụng Windows 64-bit để chuyển đổi và chuẩn hóa tài liệu Toán.
 Không cần cài Python. Dùng bộ LaTeX đã có trên máy, không đóng kèm bộ TeX.
@@ -40,6 +40,10 @@ Web MATHTIKZ không còn dùng; kho-tikz là nơi lưu chính và app ghi vào �
 - Thêm nhiều hình: chọn cùng lúc nhiều file `.tex`; mỗi khối `tikzpicture` thành một hình,
   tên theo tên file. Hộp thoại xem lại bỏ qua hình trùng với kho, cho sửa tên và áp dụng chung
   loại, khối lớp, nhóm, chủ đề. Thêm xong app tự tạo ảnh xem trước và (tùy chọn) ghi luôn vào kho-tikz.
+  File cùng tên với hình đã có trong kho được đánh dấu "Thay bản cũ": app ghi đè đúng mục cũ
+  (giữ tệp mã, tên pic, thông tin), không tạo thêm bản sao `ten2`, `ten3` trong `pic/`.
+- Dọn kho: khi kho có mục trỏ tới tệp mã đã bị xóa tay trong Drive (hiện "N lưu ý"), nút
+  "Dọn kho" bỏ các mục đó khỏi `index.json` cùng tệp pic và ảnh đi kèm, sau khi hỏi xác nhận.
 
 ## Thẻ hình và trình sửa
 
@@ -55,7 +59,7 @@ Build chỉ cập nhật ảnh xem trước; bấm Lưu vào kho để lưu thay
 
 ## Cài đặt
 
-1. Chạy MathTikzPro-Setup-0.4.4.exe, có thể cài đè bản cũ.
+1. Chạy MathTikzPro-Setup-0.4.5.exe, có thể cài đè bản cũ.
 2. Vào Cài đặt & API, nhập key rồi tải/chọn model của dịch vụ.
 3. Trong Cài đặt & API → Cài đặt biên dịch LaTeX, chọn pdflatex nếu chưa tìm thấy.
    Xem trước cần Poppler hoặc Ghostscript có sẵn trên máy.
@@ -85,7 +89,7 @@ python -m unittest discover -s tests -v
 python mathtikz_pro.py
 ```
 
-83 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
+87 kiểm thử đạt, gồm luồng dữ liệu cũ, menu mới, ảnh/PDF trộn, lưu mẫu và lưu code hình.
 Kiểm thử AI dùng mô phỏng; chất lượng kết quả phụ thuộc model và tài liệu nguồn.
 Word/MathType và render với bộ TeX của máy người dùng cần được thử thực tế.
 
