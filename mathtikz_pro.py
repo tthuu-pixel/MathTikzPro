@@ -196,7 +196,7 @@ import ui_layout
 from skill_rules import read_rule, NORMALIZATION_POLICY, SOLUTION_POLICY, WORD_NORMALIZATION_POLICY
 from figure_io import atomic_bytes, archive_bytes
 from tex_dependencies import dependencies as complete_dependencies, render_dependencies
-from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text, write_figures as write_kho_figures
+from external_library import DEFAULT_ROOT as DEFAULT_EXTERNAL_ROOT, read_folder as read_external_folder, search_text, write_figures as write_kho_figures, broken_rows as kho_broken_rows, prune_broken as prune_kho
 QPushButton = DesignButton
 QCheckBox = DesignOption
 
@@ -209,7 +209,7 @@ def resource_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-APP_VERSION = "0.4.4"
+APP_VERSION = "0.4.5"
 APP_NAME = f"MathTikzPro {APP_VERSION} — Mr.Huu"
 APP_DIR = os.path.join(os.path.expanduser("~"), ".mathtikz_pro")
 
@@ -6149,12 +6149,34 @@ class ScanDialog(QDialog):
 # ----------------------------------------------------------------------------
 # Thêm nhiều hình: chọn nhiều file .tex, mỗi khối tikzpicture thành một hình
 # ----------------------------------------------------------------------------
-def read_tex_figures(paths, known_hashes=()):
+USABLE_IMPORT = ("Mới", "Thay bản cũ")
+
+
+def figure_hashes(figures):
+    """Mã băm để nhận ra hình đã có: cả mã đầy đủ lẫn từng khối tikzpicture bên trong
+    (hình trong kho Drive có thêm \\definecolor... ở đầu nên mã đầy đủ khác file gốc)."""
+    out = set()
+    for fig in figures:
+        code = fig.get("code", "") or ""
+        out.add(code_hash(code))
+        out.update(code_hash(block) for _s, _e, block in extract_tikz_blocks(code))
+    return out
+
+
+def name_key(name):
+    return re.sub(r"\s+", " ", search_text(name or "")).strip()
+
+
+def read_tex_figures(paths, known_hashes=(), existing=None):
     """Đọc các file .tex, trả về danh sách hình (mỗi khối tikzpicture một hình).
 
     Tên hình lấy theo tên file; file có nhiều khối thì thêm số thứ tự.
-    Hình trùng mã với kho (``known_hashes``) hoặc trùng nhau được đánh dấu "Trùng"."""
+    Hình trùng mã với kho (``known_hashes``) hoặc trùng nhau được đánh dấu "Trùng".
+    Hình mới cùng tên với một hình đã có (``existing``: name_key → hình) được đánh dấu
+    "Thay bản cũ" để cập nhật hình đó thay vì tạo thêm bản sao."""
     seen = set(known_hashes)
+    existing = existing or {}
+    claimed = set()
     items = []
     for path in paths:
         stem = Path(path).stem
@@ -6174,10 +6196,16 @@ def read_tex_figures(paths, known_hashes=()):
             digest = code_hash(code)
             duplicate = digest in seen
             seen.add(digest)
-            items.append(dict(base, code=code, deps=deps, hash=digest,
-                              name=stem if len(blocks) == 1 else f"{stem} ({index})",
+            name = stem if len(blocks) == 1 else f"{stem} ({index})"
+            old = None if duplicate else existing.get(name_key(name))
+            if old is not None and old.get("id") in claimed:
+                old = None   # hai file cùng tên trong một lượt: chỉ file đầu thay bản cũ
+            if old is not None:
+                claimed.add(old.get("id"))
+            status = "Trùng" if duplicate else ("Thay bản cũ" if old is not None else "Mới")
+            items.append(dict(base, code=code, deps=deps, hash=digest, name=name, replace=old,
                               loai=classify_loai(code, stem.replace("_", " ")),
-                              status="Trùng" if duplicate else "Mới", save=not duplicate, note=""))
+                              status=status, save=not duplicate, note=""))
     return items
 
 
@@ -6187,10 +6215,11 @@ class BulkTexImportDialog(QDialog):
     AUTO_LOAI = "Tự nhận dạng"
     NO_LOP = "Chưa gắn khối"
 
-    def __init__(self, items, known_hashes, can_push, parent=None):
+    def __init__(self, items, known_hashes, can_push, parent=None, existing=None):
         super().__init__(parent)
         self.items = items
         self.known_hashes = set(known_hashes)
+        self.existing = existing or {}
         self.setWindowTitle("Thêm nhiều hình từ file .tex")
         self.resize(1000, 640)
         root = QVBoxLayout(self)
@@ -6250,19 +6279,21 @@ class BulkTexImportDialog(QDialog):
         if not paths:
             return
         hashes = self.known_hashes | {it["hash"] for it in self.items if it["hash"]}
-        self.items.extend(read_tex_figures(paths, hashes))
+        claimed = {it["replace"].get("id") for it in self.items if it.get("replace")}
+        existing = {k: f for k, f in self.existing.items() if f.get("id") not in claimed}
+        self.items.extend(read_tex_figures(paths, hashes, existing))
         self.refresh()
 
     def _check_all(self, checked):
         for it in self.items:
-            it["save"] = checked and it["status"] == "Mới"
+            it["save"] = checked and it["status"] in USABLE_IMPORT
         self.refresh()
 
     def refresh(self):
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.items))
         for row, it in enumerate(self.items):
-            usable = it["status"] == "Mới"
+            usable = it["status"] in USABLE_IMPORT
             check = QTableWidgetItem()
             check.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled) if usable else Qt.NoItemFlags)
             check.setCheckState(Qt.Checked if it["save"] else Qt.Unchecked)
@@ -6278,6 +6309,9 @@ class BulkTexImportDialog(QDialog):
                 if col == self.COL_STATUS and not usable:
                     cell.setForeground(QColor("#c62828"))
                     cell.setToolTip(it.get("note", "") or "Mã hình này đã có trong kho.")
+                elif col == self.COL_STATUS and it.get("replace"):
+                    cell.setForeground(QColor("#b26a00"))
+                    cell.setToolTip("Kho đã có hình cùng tên; hình này sẽ thay bản cũ, không tạo thêm bản sao.")
                 self.table.setItem(row, col, cell)
         self.table.blockSignals(False)
         self._update_summary()
@@ -6288,15 +6322,25 @@ class BulkTexImportDialog(QDialog):
             it["save"] = cell.checkState() == Qt.Checked
         elif cell.column() == self.COL_NAME:
             it["name"] = cell.text().strip() or Path(it["file"]).stem
+            if it["status"] in USABLE_IMPORT:
+                claimed = {o["replace"].get("id") for o in self.items if o is not it and o.get("replace")}
+                old = self.existing.get(name_key(it["name"]))
+                it["replace"] = old if old is not None and old.get("id") not in claimed else None
+                it["status"] = "Thay bản cũ" if it["replace"] else "Mới"
+                self.refresh()
+                return
         self._update_summary()
 
     def _update_summary(self):
         files = len({it["path"] for it in self.items})
         new = sum(1 for it in self.items if it["status"] == "Mới")
+        repl = sum(1 for it in self.items if it["status"] == "Thay bản cũ")
         dup = sum(1 for it in self.items if it["status"] == "Trùng")
-        bad = sum(1 for it in self.items if it["status"] not in ("Mới", "Trùng"))
+        bad = sum(1 for it in self.items if it["status"] not in USABLE_IMPORT + ("Trùng",))
         chosen = sum(1 for it in self.items if it["save"])
         text = f"{files} file · {new} hình mới"
+        if repl:
+            text += f" · {repl} hình thay bản cũ cùng tên"
         if dup:
             text += f" · {dup} hình trùng với kho (bỏ qua)"
         if bad:
@@ -6314,13 +6358,33 @@ class BulkTexImportDialog(QDialog):
         stamp = time.strftime("%Y-%m-%d %H:%M")
         out = []
         for it in self.items:
-            if not it["save"] or it["status"] != "Mới":
+            if not it["save"] or it["status"] not in USABLE_IMPORT:
                 continue
-            out.append({"id": new_id(), "name": it["name"], "lop": "" if lop == self.NO_LOP else lop,
-                        "loai": it["loai"] if loai == self.AUTO_LOAI else loai,
-                        "dang": chu_de, "tenbai": chu_de, "chu_de": chu_de, "nhom": nhom,
-                        "tu_khoa": "", "mo_ta": "", "code": it["code"], "deps": it["deps"],
-                        "source": it["file"], "created": stamp})
+            old = it.get("replace") or {}
+            fig = {"id": new_id(), "name": it["name"],
+                   "lop": "" if lop == self.NO_LOP else lop,
+                   "loai": it["loai"] if loai == self.AUTO_LOAI else loai,
+                   "dang": chu_de, "tenbai": chu_de, "chu_de": chu_de, "nhom": nhom,
+                   "tu_khoa": "", "mo_ta": "", "code": it["code"], "deps": it["deps"],
+                   "source": it["file"], "created": stamp}
+            if old:
+                # Thay bản cũ: giữ thông tin cũ, trừ ô chung người dùng đã chọn.
+                for key in ("lop", "loai", "nhom", "chu_de", "tenbai", "dang", "tu_khoa", "mo_ta"):
+                    if old.get(key):
+                        fig[key] = old[key]
+                if lop != self.NO_LOP: fig["lop"] = lop
+                if loai != self.AUTO_LOAI: fig["loai"] = loai
+                if nhom: fig["nhom"] = nhom
+                if chu_de: fig["chu_de"] = fig["tenbai"] = fig["dang"] = chu_de
+                if old.get("_external"):
+                    fig["source_id"] = old["id"]
+                    fig["source_capNhat"] = old.get("created", "")
+                else:
+                    fig["_replaces"] = old["id"]
+                    for key in ("source_id", "source_capNhat"):
+                        if old.get(key):
+                            fig[key] = old[key]
+            out.append(fig)
         return out
 
 
@@ -6420,6 +6484,8 @@ class TikzManagerPanel(QWidget):
             self.current_fig = None
         self.refresh_list()
         self.lb_source.setText(f"Kho Drive · {len(figures)} hình" + (f" · {len(warnings)} lưu ý" if warnings else ""))
+        self.b_clean.setVisible(bool(warnings))
+        self.b_clean.setText(f"Dọn kho ({len(warnings)} mục hỏng)" if warnings else "Dọn kho")
         self.lb_source.setToolTip(self.cfg.get("external_library_dir", "") + "\n" + "\n".join(warnings[:8]))
         if getattr(self, "_reload_again", False):
             QTimer.singleShot(0, self.reload_external)
@@ -6441,15 +6507,8 @@ class TikzManagerPanel(QWidget):
         self.lbl_status.setText("Đang đồng bộ từ kho…")
         self.reload_external()
 
-    def sync_to_kho(self):
-        """App → kho: move every figure saved only on this machine into kho-tikz."""
-        if self.library_worker is not None and self.library_worker.isRunning():
-            QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho rồi đồng bộ lại.")
-            return
-        local = [f for f in self.library if not f.get("_external")]
-        if not local:
-            QMessageBox.information(self, "Đồng bộ vào kho", "Không có hình mới hoặc hình đã sửa trên máy cần đưa vào kho.")
-            return
+    def _kho_payload(self, local):
+        """Local figures ready for write_kho_figures: a copy of a Drive figure replaces its row."""
         drive = {f["id"]: f for f in self.library if f.get("_external")}
         payload, conflicts = [], []
         for fig in local:
@@ -6460,6 +6519,52 @@ class TikzManagerPanel(QWidget):
                 if fig.get("source_capNhat", source.get("created")) != source.get("created"):
                     conflicts.append(fig.get("name", ""))
             payload.append(item)
+        return payload, conflicts
+
+    def clean_kho(self):
+        """Bỏ khỏi index.json các mục có tệp mã đã bị xóa (cùng ảnh và pic của chúng)."""
+        if self.library_worker is not None and self.library_worker.isRunning():
+            QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho rồi dọn lại.")
+            return
+        folder = self._kho_folder()
+        try:
+            broken = kho_broken_rows(folder)
+        except Exception as exc:
+            QMessageBox.warning(self, "Chưa đọc được kho", str(exc))
+            return
+        if not broken:
+            QMessageBox.information(self, "Dọn kho", "Kho không có mục hỏng nào.")
+            self.b_clean.hide()
+            return
+        names = [str(r.get("ten") or r.get("ma") or "") for r in broken]
+        message = (f"Có {len(broken)} mục trong danh mục kho trỏ tới tệp mã đã bị xóa:\n• "
+                   + "\n• ".join(names[:12]) + ("\n…" if len(names) > 12 else "")
+                   + "\n\nDọn kho sẽ bỏ các mục này khỏi index.json và xóa tệp pic, ảnh đi kèm "
+                   "(Google Drive giữ tệp đã xóa trong Thùng rác 30 ngày). Các hình khác giữ nguyên.")
+        if QMessageBox.question(self, "Dọn kho", message) != QMessageBox.Yes:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            removed = prune_kho(folder, [r.get("id") or r.get("ma") for r in broken])
+        except Exception as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Chưa dọn được kho", str(exc))
+            return
+        QApplication.restoreOverrideCursor()
+        self.b_clean.hide()
+        self.lbl_status.setText(f"Đã dọn {len(removed)} mục hỏng khỏi kho. Đang đọc lại kho…")
+        self.reload_external()
+
+    def sync_to_kho(self):
+        """App → kho: move every figure saved only on this machine into kho-tikz."""
+        if self.library_worker is not None and self.library_worker.isRunning():
+            QMessageBox.information(self, "Đang đọc kho", "Chờ đọc xong kho rồi đồng bộ lại.")
+            return
+        local = [f for f in self.library if not f.get("_external")]
+        if not local:
+            QMessageBox.information(self, "Đồng bộ vào kho", "Không có hình mới hoặc hình đã sửa trên máy cần đưa vào kho.")
+            return
+        payload, conflicts = self._kho_payload(local)
         updated = sum(1 for item in payload if item.get("_row_id"))
         message = (f"Ghi {len(payload)} hình vào kho {self._kho_folder()}:\n"
                    f"• {len(payload) - updated} hình mới\n• {updated} hình cập nhật hình đã có trong kho\n\n"
@@ -6849,34 +6954,56 @@ class TikzManagerPanel(QWidget):
         self._editor_dialog.setWindowTitle('Thêm hình')
         self._editor_dialog.exec()
 
+    def _figures_by_name(self):
+        """name_key → hình đang hiện trong kho (bản sửa trên máy được ưu tiên hơn bản Drive gốc)."""
+        out = {}
+        for fig in self.filtered_all():
+            key = name_key(fig.get("name", ""))
+            if key and (key not in out or (out[key].get("_external") and not fig.get("_external"))):
+                out[key] = fig
+        return out
+
+    def filtered_all(self):
+        overridden = {f.get("source_id") for f in self.library if not f.get("_external") and f.get("source_id")}
+        return [f for f in self.library if not (f.get("_external") and f.get("id") in overridden)]
+
     def add_many_figures(self, paths=None):
         """Chọn nhiều file .tex, xem lại rồi thêm tất cả vào kho cùng lúc."""
         if paths is None:
             paths, _ = QFileDialog.getOpenFileNames(self, "Chọn các file .tex cần thêm vào kho", "", "LaTeX (*.tex)")
         if not paths:
             return
-        known = {code_hash(f.get("code", "")) for f in self.library}
-        items = read_tex_figures(paths, known)
-        if not any(it["status"] == "Mới" for it in items):
-            bad = [it for it in items if it["status"] not in ("Mới", "Trùng")]
+        known = figure_hashes(self.library)
+        existing = self._figures_by_name()
+        items = read_tex_figures(paths, known, existing)
+        if not any(it["status"] in USABLE_IMPORT for it in items):
+            bad = [it for it in items if it["status"] not in USABLE_IMPORT + ("Trùng",)]
             QMessageBox.information(self, "Không có hình mới",
                 "Các file đã chọn không có hình mới."
                 + (f"\n{len(bad)} file không có khối tikzpicture hoặc không đọc được." if bad else
                    "\nMọi hình đều đã có trong kho."))
             return
         kho = self._kho_folder()
-        dialog = BulkTexImportDialog(items, known, bool(kho) and os.path.isdir(kho), self)
+        dialog = BulkTexImportDialog(items, known, bool(kho) and os.path.isdir(kho), self, existing)
         if dialog.exec() != QDialog.Accepted:
             return
         figures = dialog.figures()
         if not figures:
             return
-        updated = self.library + figures
+        replaced = {f.pop("_replaces") for f in figures if f.get("_replaces")}
+        updated = [f for f in self.library if f.get("id") not in replaced] + figures
         try:
             save_library(updated)
         except Exception as exc:
             QMessageBox.warning(self, "Chưa thêm được hình", str(exc))
             return
+        for fid in replaced:
+            try:
+                Path(THUMB_DIR, fid + ".png").unlink(missing_ok=True)
+            except OSError:
+                pass
+        if self.current_fig is not None and self.current_fig.get("id") in replaced:
+            self.current_fig = None
         self.library = updated
         self.refresh_list()
         push = dialog.chk_push.isChecked() and dialog.chk_push.isEnabled()
@@ -6914,7 +7041,8 @@ class TikzManagerPanel(QWidget):
             QTimer.singleShot(1500, lambda: self._push_imported(figures))
             return
         ids = {f["id"] for f in figures}
-        payload = [dict(f) for f in self.library if f.get("id") in ids and not f.get("_external")]
+        payload, _conflicts = self._kho_payload(
+            [f for f in self.library if f.get("id") in ids and not f.get("_external")])
         if not payload:
             return
         try:
@@ -6939,7 +7067,9 @@ class TikzManagerPanel(QWidget):
             self.current_fig = None
         self.library = remaining
         self.refresh_list()
-        self.lbl_status.setText(f"Đã ghi {len(written)} hình mới vào kho Drive. Đang đọc lại kho…")
+        replaced = sum(1 for item in payload if item.get("_row_id"))
+        self.lbl_status.setText(f"Đã ghi {len(written)} hình vào kho Drive"
+                                + (f" ({replaced} hình thay bản cũ)" if replaced else "") + ". Đang đọc lại kho…")
         self.reload_external()
 
     def edit_info(self, *_):
